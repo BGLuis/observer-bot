@@ -1,47 +1,39 @@
-import { Test, TestingModule } from '@nestjs/testing';
-import { DiscordProvider } from './discord.provider';
+import { Logger } from '@nestjs/common';
 import { Client } from 'discord.js';
+import { DiscordProvider } from './discord.provider';
 
 describe('DiscordProvider', () => {
-  let provider: DiscordProvider;
-  let clientMock: any;
+  const fetch = jest.fn();
+  const send = jest.fn();
+  const provider = new DiscordProvider({
+    channels: { fetch },
+  } as unknown as Client);
+  const message = { content: '@everyone oi', embeds: [] };
 
-  beforeEach(async () => {
-    clientMock = {
-      channels: {
-        fetch: jest.fn(),
-      },
-    };
-
-    const module: TestingModule = await Test.createTestingModule({
-      providers: [
-        DiscordProvider,
-        {
-          provide: Client,
-          useValue: clientMock,
-        },
-      ],
-    }).compile();
-
-    provider = module.get<DiscordProvider>(DiscordProvider);
+  beforeEach(() => {
+    jest.resetAllMocks();
+    Logger.overrideLogger(false);
+    fetch.mockResolvedValue({ isSendable: () => true, send });
   });
 
-  it('deve retornar falso e nao enviar se o canal for invalido', async () => {
-    clientMock.channels.fetch.mockResolvedValue(null);
-    const result = await provider.sendMessage('123', {});
-    expect(result).toBe(false);
+  it('envia a mensagem sem permitir que o conteúdo mencione alguém', async () => {
+    expect(await provider.sendMessage('123', message)).toBe(true);
+    expect(send).toHaveBeenCalledWith({
+      ...message,
+      allowedMentions: { parse: [] },
+    });
   });
 
-  it('deve enviar a mensagem e retornar verdadeiro se encontrar o canal de texto', async () => {
-    const channelMock = {
-      isTextBased: () => true,
-      send: jest.fn().mockResolvedValue(true),
-    };
-    clientMock.channels.fetch.mockResolvedValue(channelMock);
+  it('retorna false se o canal não existe ou não aceita mensagens', async () => {
+    fetch.mockResolvedValueOnce(null);
+    expect(await provider.sendMessage('123', message)).toBe(false);
 
-    const result = await provider.sendMessage('123', { content: 'hello' });
+    fetch.mockResolvedValueOnce({ isSendable: () => false });
+    expect(await provider.sendMessage('123', message)).toBe(false);
+  });
 
-    expect(channelMock.send).toHaveBeenCalled();
-    expect(result).toBe(true);
+  it('retorna false se o Discord recusa a mensagem', async () => {
+    send.mockRejectedValue(new Error('Missing Permissions'));
+    expect(await provider.sendMessage('123', message)).toBe(false);
   });
 });

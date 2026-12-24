@@ -1,0 +1,32 @@
+name: observer-test
+
+# Banco e fila descartáveis dos testes e2e, em portas próprias para não tocar nos dados reais.
+services:
+  mysql:
+    image: mysql:8.0
+    environment:
+      MYSQL_ROOT_PASSWORD: test
+      MYSQL_DATABASE: observer_test
+      MYSQL_USER: observer
+      MYSQL_PASSWORD: test
+    ports:
+      - '127.0.0.1:33307:3306'
+    tmpfs:
+      - /var/lib/mysql
+    healthcheck:
+      # TCP: durante a inicialização o servidor temporário só responde pelo socket
+      test: ['CMD', 'mysqladmin', 'ping', '-h', '127.0.0.1', '-u', 'root', '-ptest']
+      interval: 2s
+      timeout: 3s
+      retries: 30
+
+  redis:
+    image: redis:7-alpine
+    command: ['redis-server', '--requirepass', 'test', '--save', '']
+    ports:
+      - '127.0.0.1:36380:6379'
+    healthcheck:
+      test: ['CMD', 'redis-cli', '-a', 'test', 'ping']
+      interval: 2s
+      timeout: 3s
+      retries: 10

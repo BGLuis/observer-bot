@@ -2,24 +2,26 @@ import { Module } from '@nestjs/common';
 import { NecordModule } from 'necord';
 import { GatewayIntentBits } from 'discord.js';
 import { ConfigService } from '@nestjs/config';
-import { TypeOrmModule } from '@nestjs/typeorm';
+import { MonitorModule } from '../monitor/monitor.module';
+import { WebhookModule } from '../webhook/webhook.module';
 import { DiscordProvider } from './providers/discord.provider';
+import { MonitorCommand } from './commands/monitor.command';
 import { PingCommand } from './commands/ping.command';
-import { ConfigCommand } from './commands/config.command';
-import { OutboundDestination } from '../database/entities/outbound-destination.entity';
+import { WebhookCommand } from './commands/webhook.command';
 
 @Module({
   imports: [
-    TypeOrmModule.forFeature([OutboundDestination]), // Importa a Entidade para poder salvar as configurações
+    WebhookModule,
+    MonitorModule,
     NecordModule.forRootAsync({
       inject: [ConfigService],
       useFactory: (configService: ConfigService) => ({
-        token: configService.get<string>('DISCORD_BOT_TOKEN') || '',
-        intents: [GatewayIntentBits.Guilds, GatewayIntentBits.GuildMessages],
+        token: configService.getOrThrow<string>('DISCORD_BOT_TOKEN'),
+        intents: [GatewayIntentBits.Guilds],
       }),
     }),
   ],
-  providers: [DiscordProvider, PingCommand, ConfigCommand],
-  exports: [DiscordProvider], 
+  providers: [DiscordProvider, PingCommand, WebhookCommand, MonitorCommand],
+  exports: [DiscordProvider],
 })
 export class BotModule {}

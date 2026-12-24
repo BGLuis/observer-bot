@@ -1,14 +1,25 @@
 import { Module } from '@nestjs/common';
 import { BullModule } from '@nestjs/bullmq';
-import { NotificationListener } from './notification.listener';
+import { DatabaseModule } from '../database/database.module';
+import { DestinationService } from './destination.service';
+import { NOTIFICATIONS_QUEUE } from './notification.constants';
+import { NotificationService } from './notification.service';
 
 @Module({
   imports: [
-    // Precisamos registrar a fila aqui também para poder injetá-la no Listener
+    DatabaseModule,
     BullModule.registerQueue({
-      name: 'notifications_queue',
+      name: NOTIFICATIONS_QUEUE,
+      defaultJobOptions: {
+        // 5s, 10s, 20s... cobre cerca de 10 minutos de indisponibilidade do Discord
+        attempts: 8,
+        backoff: { type: 'exponential', delay: 5000 },
+        removeOnComplete: { count: 1000 },
+        removeOnFail: { count: 5000 },
+      },
     }),
   ],
-  providers: [NotificationListener],
+  providers: [NotificationService, DestinationService],
+  exports: [NotificationService, DestinationService],
 })
 export class NotificationModule {}

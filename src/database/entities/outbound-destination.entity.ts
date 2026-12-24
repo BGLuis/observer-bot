@@ -1,4 +1,12 @@
-import { Entity, PrimaryGeneratedColumn, Column, CreateDateColumn, UpdateDateColumn, ManyToOne } from 'typeorm';
+import {
+  Entity,
+  PrimaryGeneratedColumn,
+  Column,
+  CreateDateColumn,
+  UpdateDateColumn,
+  ManyToOne,
+  Unique,
+} from 'typeorm';
 import { User } from './user.entity';
 
 export enum Platform {
@@ -7,6 +15,7 @@ export enum Platform {
 }
 
 @Entity('outbound_destinations')
+@Unique(['platform', 'platformChannelId'])
 export class OutboundDestination {
   @PrimaryGeneratedColumn('uuid')
   id: string;

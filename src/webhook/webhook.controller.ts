@@ -1,23 +1,86 @@
-import { Controller, Post, Body, Param, HttpCode, HttpStatus } from '@nestjs/common';
-import { EventEmitter2 } from '@nestjs/event-emitter';
-import { ApiTags, ApiOperation, ApiParam, ApiResponse } from '@nestjs/swagger';
+import {
+  BadRequestException,
+  Body,
+  Controller,
+  HttpCode,
+  HttpStatus,
+  Post,
+  Req,
+  UseGuards,
+} from '@nestjs/common';
+import {
+  ApiBearerAuth,
+  ApiBody,
+  ApiOperation,
+  ApiParam,
+  ApiResponse,
+  ApiTags,
+} from '@nestjs/swagger';
+import { ThrottlerGuard } from '@nestjs/throttler';
+import { buildNotificationMessage } from '../notification/notification-message';
+import { NotificationService } from '../notification/notification.service';
+import { WebhookTokenGuard } from './webhook-token.guard';
+import type { WebhookRequest } from './webhook-token.guard';
 
 @ApiTags('webhooks')
+@ApiBearerAuth()
 @Controller('webhooks')
 export class WebhookController {
-  constructor(private eventEmitter: EventEmitter2) {}
+  constructor(private readonly notificationService: NotificationService) {}
 
   @Post(':routeId')
+  // O token vem antes para que requisições sem credencial não gastem a cota da rota.
+  @UseGuards(WebhookTokenGuard, ThrottlerGuard)
   @HttpCode(HttpStatus.ACCEPTED)
-  @ApiOperation({ summary: 'Receber um webhook', description: 'Recebe o payload externo e insere na fila de processamento assíncrono.' })
-  @ApiParam({ name: 'routeId', description: 'O ID único da rota configurada no banco de dados', type: String })
-  @ApiResponse({ status: 202, description: 'Webhook aceito e em processamento na fila.' })
+  @ApiOperation({
+    summary: 'Receber um webhook',
+    description:
+      'Coloca a notificação na fila de envio para o canal do Discord ligado ao webhook. JSONs sem `title` e `message` são exibidos como vieram.',
+  })
+  @ApiParam({
+    name: 'routeId',
+    description: 'ID gerado pelo comando /webhook criar',
+    type: String,
+  })
+  @ApiBody({
+    schema: {
+      type: 'object',
+      properties: {
+        title: { type: 'string', example: 'Novo pedido' },
+        message: { type: 'string', example: 'Pedido #123 confirmado' },
+        level: {
+          type: 'string',
+          enum: ['info', 'success', 'warning', 'error'],
+          default: 'info',
+        },
+        url: {
+          type: 'string',
+          example: 'https://loja.exemplo.com/pedidos/123',
+        },
+      },
+      additionalProperties: true,
+    },
+  })
+  @ApiResponse({ status: 202, description: 'Notificação na fila de envio.' })
+  @ApiResponse({ status: 400, description: 'Corpo ausente ou não é JSON.' })
+  @ApiResponse({ status: 401, description: 'Webhook ou token inválido.' })
+  @ApiResponse({ status: 429, description: 'Limite de requisições excedido.' })
+  @ApiResponse({ status: 503, description: 'Fila indisponível.' })
   async receiveWebhook(
-    @Param('routeId') routeId: string,
-    @Body() payload: any,
+    @Req() { webhookRoute }: WebhookRequest,
+    @Body() payload: unknown,
   ) {
-    this.eventEmitter.emit('webhook.received', { routeId, payload });
-    
+    if (typeof payload !== 'object' || payload === null) {
+      throw new BadRequestException(
+        'Envie um corpo JSON com o cabeçalho Content-Type: application/json.',
+      );
+    }
+
+    await this.notificationService.notify(
+      webhookRoute.destination,
+      buildNotificationMessage(webhookRoute.name, payload),
+    );
+
     return { status: 'Accepted', message: 'Webhook está sendo processado.' };
   }
 }

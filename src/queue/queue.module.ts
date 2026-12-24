@@ -10,13 +10,11 @@ import { NotificationsProcessor } from './notifications.processor';
       inject: [ConfigService],
       useFactory: (configService: ConfigService) => ({
         connection: {
-          host: configService.get<string>('REDIS_HOST'),
-          port: configService.get<number>('REDIS_PORT'),
+          host: configService.getOrThrow<string>('REDIS_HOST'),
+          port: Number(configService.getOrThrow<string>('REDIS_PORT')),
+          password: configService.get<string>('REDIS_PASSWORD'),
         },
       }),
-    }),
-    BullModule.registerQueue({
-      name: 'notifications_queue',
     }),
     BotModule, // Importado para que o Processor consiga usar o DiscordProvider
   ],

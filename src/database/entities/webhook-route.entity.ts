@@ -1,0 +1,35 @@
+import {
+  Column,
+  CreateDateColumn,
+  Entity,
+  ManyToOne,
+  PrimaryGeneratedColumn,
+  Unique,
+  UpdateDateColumn,
+} from 'typeorm';
+import { OutboundDestination } from './outbound-destination.entity';
+
+@Entity('webhook_routes')
+@Unique(['destination', 'name'])
+export class WebhookRoute {
+  @PrimaryGeneratedColumn('uuid')
+  id: string;
+
+  @Column()
+  name: string;
+
+  @Column({ type: 'char', length: 64 })
+  tokenHash: string;
+
+  @ManyToOne(() => OutboundDestination, {
+    nullable: false,
+    onDelete: 'CASCADE',
+  })
+  destination: OutboundDestination;
+
+  @CreateDateColumn()
+  createdAt: Date;
+
+  @UpdateDateColumn()
+  updatedAt: Date;
+}

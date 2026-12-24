@@ -1,49 +1,40 @@
-import { Test, TestingModule } from '@nestjs/testing';
-import { NotificationsProcessor } from './notifications.processor';
-import { DiscordProvider } from '../bot/providers/discord.provider';
+import { Logger } from '@nestjs/common';
 import { Job } from 'bullmq';
+import { DiscordProvider } from '../bot/providers/discord.provider';
+import type { NotificationMessage } from '../notification/notification-message';
+import type { NotificationJob } from '../notification/notification.service';
+import { NotificationsProcessor } from './notifications.processor';
 
 describe('NotificationsProcessor', () => {
-  let processor: NotificationsProcessor;
-  let discordProviderMock: any;
+  const sendMessage = jest.fn<
+    Promise<boolean>,
+    [string, NotificationMessage]
+  >();
+  const processor = new NotificationsProcessor({
+    sendMessage,
+  } as unknown as DiscordProvider);
+  const message = { content: 'test', embeds: [] };
+  const job = {
+    data: { platform: 'DISCORD', destinationId: 'ch-1', message },
+  } as unknown as Job<NotificationJob>;
 
-  beforeEach(async () => {
-    discordProviderMock = { sendMessage: jest.fn() };
-
-    const module: TestingModule = await Test.createTestingModule({
-      providers: [
-        NotificationsProcessor,
-        {
-          provide: DiscordProvider,
-          useValue: discordProviderMock,
-        },
-      ],
-    }).compile();
-
-    processor = module.get<NotificationsProcessor>(NotificationsProcessor);
+  beforeAll(() => {
+    Logger.overrideLogger(false);
   });
 
-  it('deve chamar o sendMessage do Discord e retornar true se sucesso', async () => {
-    discordProviderMock.sendMessage.mockResolvedValue(true);
-    
-    const job = {
-      id: '1', name: 'send_alert',
-      data: { platform: 'DISCORD', destinationId: 'ch-1', message: { content: 'test' } },
-    } as unknown as Job;
+  it('envia a mensagem do job para o canal de destino', async () => {
+    sendMessage.mockResolvedValue(true);
 
-    const result = await processor.process(job);
+    await processor.process(job);
 
-    expect(discordProviderMock.sendMessage).toHaveBeenCalledWith('ch-1', { content: 'test' });
-    expect(result).toBe(true);
+    expect(sendMessage).toHaveBeenCalledWith('ch-1', message);
   });
 
-  it('deve disparar excessao se o envio falhar (para que a fila de retry atue)', async () => {
-    discordProviderMock.sendMessage.mockResolvedValue(false);
-    
-    const job = {
-      data: { platform: 'DISCORD', destinationId: 'ch-1', message: 'test' },
-    } as unknown as Job;
+  it('deve disparar exceção se o envio falhar (para que a fila de retry atue)', async () => {
+    sendMessage.mockResolvedValue(false);
 
-    await expect(processor.process(job)).rejects.toThrow('Falha ao enviar mensagem para o Discord');
+    await expect(processor.process(job)).rejects.toThrow(
+      'Falha ao enviar mensagem para o Discord',
+    );
   });
 });

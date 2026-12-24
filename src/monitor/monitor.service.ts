@@ -1,9 +1,16 @@
 import { Injectable, Logger } from '@nestjs/common';
 import { Cron, CronExpression } from '@nestjs/schedule';
 import { InjectRepository } from '@nestjs/typeorm';
-import { Repository } from 'typeorm';
-import { EventEmitter2 } from '@nestjs/event-emitter';
-import { MonitorTarget, MonitorStatus, MonitorType } from '../database/entities/monitor-target.entity';
+import { In, Repository } from 'typeorm';
+import {
+  MonitorStatus,
+  MonitorTarget,
+  MonitorType,
+} from '../database/entities/monitor-target.entity';
+import { DestinationService } from '../notification/destination.service';
+import { buildNotificationMessage } from '../notification/notification-message';
+import { NotificationService } from '../notification/notification.service';
+import { isTargetUp } from './monitor-check';
 
 @Injectable()
 export class MonitorService {
@@ -12,60 +19,105 @@ export class MonitorService {
   constructor(
     @InjectRepository(MonitorTarget)
     private readonly targetRepository: Repository<MonitorTarget>,
-    private readonly eventEmitter: EventEmitter2,
+    private readonly destinationService: DestinationService,
+    private readonly notificationService: NotificationService,
   ) {}
 
-  // Roda a cada 1 minuto (pode ser otimizado futuramente para obedecer ao intervalSeconds)
-  @Cron(CronExpression.EVERY_MINUTE)
-  async checkTargets() {
-    this.logger.debug('Executando checagem de serviços (Monitores ativos)...');
-    
-    // Busca todos os serviços que devemos monitorar
-    const targets = await this.targetRepository.find();
-
-    for (const target of targets) {
-      this.logger.debug(`Checando: ${target.name} (${target.address})`);
-      
-      const isUp = await this.pingService(target);
-      const newStatus = isUp ? MonitorStatus.UP : MonitorStatus.DOWN;
-
-      // Se o status mudou (Caiu ou Voltou)!
-      if (target.currentStatus !== newStatus) {
-        this.logger.log(`Mudança de status detectada para ${target.name}: ${target.currentStatus} -> ${newStatus}`);
-        
-        target.currentStatus = newStatus;
-        await this.targetRepository.save(target);
-
-        // Dispara o alerta se a configuração permitir
-        if ((newStatus === MonitorStatus.DOWN && target.alertOnDown) || 
-            (newStatus === MonitorStatus.UP && target.alertOnUp)) {
-          
-          // Reutilizamos o evento webhook.received para aproveitar todo o pipeline de notificação da Fila/Bot
-          this.eventEmitter.emit('webhook.received', {
-            routeId: `monitor-${target.id}`, 
-            payload: {
-              evento: 'Alerta de Monitoramento',
-              servico: target.name,
-              status_atual: newStatus,
-              horario: new Date().toISOString()
-            }
-          });
-        }
-      }
+  /** Retorna `false` se o canal já tiver um monitor com esse nome. */
+  async create(
+    channelId: string,
+    monitor: Pick<MonitorTarget, 'name' | 'address' | 'type'>,
+  ): Promise<boolean> {
+    if (await this.findInChannel(channelId, monitor.name)) {
+      return false;
     }
+    await this.targetRepository.save({
+      ...monitor,
+      destination:
+        await this.destinationService.registerDiscordChannel(channelId),
+    });
+    return true;
   }
 
-  // Função simples de Ping (Focada em HTTP inicialmente)
-  private async pingService(target: MonitorTarget): Promise<boolean> {
-    if (target.type === MonitorType.HTTP) {
-      try {
-        const response = await fetch(target.address);
-        return response.ok;
-      } catch (e) {
-        return false;
-      }
+  listByChannel(channelId: string): Promise<MonitorTarget[]> {
+    return this.targetRepository.find({
+      where: { destination: { platformChannelId: channelId } },
+      order: { name: 'ASC' },
+    });
+  }
+
+  async remove(channelId: string, name: string): Promise<boolean> {
+    const target = await this.findInChannel(channelId, name);
+    if (!target) {
+      return false;
     }
-    // Outros tipos (ICMP Ping e TCP) serão implementados no futuro
-    return true; 
+    await this.targetRepository.remove(target);
+    return true;
+  }
+
+  // Roda a cada 1 minuto (pode ser otimizado futuramente para obedecer ao intervalSeconds)
+  @Cron(CronExpression.EVERY_MINUTE, { waitForCompletion: true })
+  async checkTargets() {
+    // PING exige ICMP, que ainda não é suportado
+    const targets = await this.targetRepository.find({
+      where: { type: In([MonitorType.HTTP, MonitorType.TCP]) },
+      relations: { destination: true },
+    });
+
+    await Promise.all(
+      targets.map((target) =>
+        this.checkTarget(target).catch((error: unknown) =>
+          this.logger.error(`Falha ao checar ${target.name}`, error),
+        ),
+      ),
+    );
+  }
+
+  private async checkTarget(target: MonitorTarget): Promise<void> {
+    const newStatus = (await isTargetUp(target))
+      ? MonitorStatus.UP
+      : MonitorStatus.DOWN;
+    if (target.currentStatus === newStatus) {
+      return;
+    }
+
+    this.logger.log(
+      `Mudança de status detectada para ${target.name}: ${target.currentStatus} -> ${newStatus}`,
+    );
+
+    // Notifica antes de salvar: se a fila estiver fora, o status antigo
+    // permanece e a próxima checagem tenta alertar de novo.
+    await this.notifyStatusChange(target, newStatus);
+    await this.targetRepository.update(target.id, { currentStatus: newStatus });
+  }
+
+  private async notifyStatusChange(
+    target: MonitorTarget,
+    newStatus: MonitorStatus,
+  ): Promise<void> {
+    const isUp = newStatus === MonitorStatus.UP;
+    if (!(isUp ? target.alertOnUp : target.alertOnDown)) {
+      return;
+    }
+    if (!target.destination) {
+      this.logger.warn(`Monitor ${target.name} não tem canal de destino.`);
+      return;
+    }
+
+    await this.notificationService.notify(
+      target.destination,
+      buildNotificationMessage('Monitoramento', {
+        title: `${target.name} ${isUp ? 'voltou ao ar' : 'está fora do ar'}`,
+        message: target.address,
+        level: isUp ? 'success' : 'error',
+      }),
+    );
+  }
+
+  private findInChannel(channelId: string, name: string) {
+    return this.targetRepository.findOneBy({
+      name,
+      destination: { platformChannelId: channelId },
+    });
   }
 }

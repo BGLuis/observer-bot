@@ -1,6 +1,5 @@
 import { Module } from '@nestjs/common';
 import { ConfigModule } from '@nestjs/config';
-import { EventEmitterModule } from '@nestjs/event-emitter';
 import { ScheduleModule } from '@nestjs/schedule';
 
 import { AppController } from './app.controller';
@@ -17,7 +16,6 @@ import { DatabaseModule } from './database/database.module';
     ConfigModule.forRoot({
       isGlobal: true, // Variáveis do .env acessíveis em toda a aplicação
     }),
-    EventEmitterModule.forRoot(), // Barramento global de eventos
     ScheduleModule.forRoot(), // Habilita o uso de Cron jobs
     WebhookModule,
     MonitorModule,

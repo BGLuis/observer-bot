@@ -1,0 +1,197 @@
+import { randomUUID } from 'node:crypto';
+import { createServer } from 'node:http';
+import type { AddressInfo } from 'node:net';
+import { getQueueToken } from '@nestjs/bullmq';
+import { INestApplication, Logger } from '@nestjs/common';
+import { SchedulerRegistry } from '@nestjs/schedule';
+import { Test } from '@nestjs/testing';
+import { Queue } from 'bullmq';
+import { Client } from 'discord.js';
+import request from 'supertest';
+import type { App } from 'supertest/types';
+import { AppModule } from '../src/app.module';
+import { MonitorService } from '../src/monitor/monitor.service';
+import { NOTIFICATIONS_QUEUE } from '../src/notification/notification.constants';
+import { FakeDiscord } from './fake-discord';
+
+describe('Hub de notificações (e2e)', () => {
+  let app: INestApplication<App>;
+  let discord: FakeDiscord;
+  let queue: Queue;
+  let channelId: string;
+
+  beforeAll(async () => {
+    Logger.overrideLogger(false);
+    discord = new FakeDiscord();
+    const module = await Test.createTestingModule({ imports: [AppModule] })
+      .overrideProvider(Client)
+      .useValue(discord)
+      .compile();
+    app = module.createNestApplication();
+    await app.init();
+    queue = app.get(getQueueToken(NOTIFICATIONS_QUEUE), { strict: false });
+
+    // As checagens são chamadas pelo teste, não pelo relógio
+    for (const job of app.get(SchedulerRegistry).getCronJobs().values()) {
+      await job.stop();
+    }
+  });
+
+  beforeEach(() => {
+    channelId = randomUUID();
+  });
+
+  afterAll(async () => {
+    await queue.obliterate({ force: true });
+    await app.close();
+  });
+
+  async function createWebhook(name = 'loja') {
+    const reply = await discord.run(channelId, 'webhook', 'criar', {
+      nome: name,
+    });
+    const url = /https:\/\/hub\.exemplo\.com(\/webhooks\/[\w-]+)/.exec(reply);
+    const token = /Token: `(\S+)`/.exec(reply);
+    return { path: url![1], token: token![1] };
+  }
+
+  const post = (path: string, token: string, body: object = { title: 'Oi' }) =>
+    request(app.getHttpServer())
+      .post(path)
+      .auth(token, { type: 'bearer' })
+      .send(body);
+
+  it('entrega a notificação do site no canal em que o webhook foi criado', async () => {
+    const { path, token } = await createWebhook('loja');
+
+    await post(path, token, {
+      title: 'Novo pedido',
+      message: 'Pedido #123',
+    }).expect(202);
+
+    await waitFor(() => discord.messagesIn(channelId).length === 1);
+    expect(discord.messagesIn(channelId)[0]).toMatchObject({
+      content: '🔔 loja',
+      embeds: [{ title: 'Novo pedido', description: 'Pedido #123' }],
+    });
+  });
+
+  it('recusa requisição sem token ou com o token de outro webhook', async () => {
+    const loja = await createWebhook('loja');
+    const blog = await createWebhook('blog');
+
+    await request(app.getHttpServer()).post(loja.path).send({}).expect(401);
+    await post(loja.path, blog.token).expect(401);
+    await post(`/webhooks/${randomUUID()}`, loja.token).expect(401);
+  });
+
+  it('avisa quem enviou quando o corpo não é JSON, em vez de aceitar e perder', async () => {
+    const { path, token } = await createWebhook();
+
+    await request(app.getHttpServer())
+      .post(path)
+      .auth(token, { type: 'bearer' })
+      .expect(400);
+    await request(app.getHttpServer())
+      .post(path)
+      .auth(token, { type: 'bearer' })
+      .type('text/plain')
+      .send('oi')
+      .expect(400);
+  });
+
+  it('para de aceitar notificações depois que o webhook é removido', async () => {
+    const { path, token } = await createWebhook('loja');
+
+    await discord.run(channelId, 'webhook', 'remover', { nome: 'loja' });
+
+    await post(path, token).expect(401);
+  });
+
+  it('só permite gerenciar um webhook pelo canal em que ele foi criado', async () => {
+    const { path, token } = await createWebhook('loja');
+
+    await discord.run(randomUUID(), 'webhook', 'remover', { nome: 'loja' });
+
+    await post(path, token).expect(202);
+  });
+
+  it('não duplica nome no mesmo canal', async () => {
+    await createWebhook('loja');
+
+    const reply = await discord.run(channelId, 'webhook', 'criar', {
+      nome: 'loja',
+    });
+
+    expect(reply).toContain('Já existe');
+  });
+
+  it('limita as requisições por webhook sem afetar os outros', async () => {
+    const loja = await createWebhook('loja');
+    const blog = await createWebhook('blog');
+
+    for (let i = 0; i < 120; i++) {
+      await post(loja.path, loja.token).expect(202);
+    }
+
+    await post(loja.path, loja.token).expect(429);
+    await post(blog.path, blog.token).expect(202);
+  });
+
+  it('agenda nova tentativa quando o Discord está fora do ar', async () => {
+    const { path, token } = await createWebhook();
+    discord.isOffline = true;
+
+    try {
+      await post(path, token).expect(202);
+      await waitFor(async () => (await queue.getDelayedCount()) === 1);
+    } finally {
+      discord.isOffline = false;
+    }
+
+    const [job] = await queue.getDelayed();
+    await job.promote();
+    await waitFor(() => discord.messagesIn(channelId).length === 1);
+  });
+
+  it('avisa no canal quando um serviço monitorado cai e quando volta', async () => {
+    let status = 500;
+    const site = createServer((_, res) => res.writeHead(status).end());
+    await new Promise<void>((resolve) => site.listen(0, '127.0.0.1', resolve));
+    const { port } = site.address() as AddressInfo;
+    const monitorService = app.get(MonitorService, { strict: false });
+
+    try {
+      await discord.run(channelId, 'monitor', 'adicionar', {
+        nome: 'site',
+        endereco: `http://127.0.0.1:${port}`,
+      });
+
+      await monitorService.checkTargets();
+      await monitorService.checkTargets();
+      expect(await discord.run(channelId, 'monitor', 'listar')).toContain('🔴');
+
+      status = 200;
+      await monitorService.checkTargets();
+      expect(await discord.run(channelId, 'monitor', 'listar')).toContain('🟢');
+
+      await waitFor(() => discord.messagesIn(channelId).length === 2);
+      expect(
+        discord.messagesIn(channelId).map(({ embeds }) => embeds[0].title),
+      ).toEqual(['site está fora do ar', 'site voltou ao ar']);
+    } finally {
+      site.close();
+      await discord.run(channelId, 'monitor', 'remover', { nome: 'site' });
+    }
+  });
+});
+
+async function waitFor(condition: () => boolean | Promise<boolean>) {
+  const deadline = Date.now() + 4000;
+  while (!(await condition())) {
+    if (Date.now() > deadline) {
+      throw new Error('A condição esperada não aconteceu a tempo');
+    }
+    await new Promise((resolve) => setTimeout(resolve, 20));
+  }
+}

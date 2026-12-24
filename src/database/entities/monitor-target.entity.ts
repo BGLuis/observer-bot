@@ -1,4 +1,13 @@
-import { Entity, PrimaryGeneratedColumn, Column, CreateDateColumn, UpdateDateColumn, ManyToOne } from 'typeorm';
+import {
+  Entity,
+  PrimaryGeneratedColumn,
+  Column,
+  CreateDateColumn,
+  UpdateDateColumn,
+  ManyToOne,
+  Unique,
+} from 'typeorm';
+import { OutboundDestination } from './outbound-destination.entity';
 import { User } from './user.entity';
 
 export enum MonitorType {
@@ -14,6 +23,7 @@ export enum MonitorStatus {
 }
 
 @Entity('monitor_targets')
+@Unique(['destination', 'name'])
 export class MonitorTarget {
   @PrimaryGeneratedColumn('uuid')
   id: string;
@@ -44,6 +54,9 @@ export class MonitorTarget {
 
   @ManyToOne(() => User)
   user: User;
+
+  @ManyToOne(() => OutboundDestination, { onDelete: 'CASCADE' })
+  destination: OutboundDestination | null;
 
   @CreateDateColumn()
   createdAt: Date;

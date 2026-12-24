@@ -1,54 +1,77 @@
-import { Test, TestingModule } from '@nestjs/testing';
+import { Logger, ServiceUnavailableException } from '@nestjs/common';
+import { Repository } from 'typeorm';
+import {
+  MonitorStatus,
+  MonitorTarget,
+} from '../database/entities/monitor-target.entity';
+import { DestinationService } from '../notification/destination.service';
+import { NotificationService } from '../notification/notification.service';
+import { isTargetUp } from './monitor-check';
 import { MonitorService } from './monitor.service';
-import { getRepositoryToken } from '@nestjs/typeorm';
-import { MonitorTarget, MonitorType, MonitorStatus } from '../database/entities/monitor-target.entity';
-import { EventEmitter2 } from '@nestjs/event-emitter';
+
+jest.mock('./monitor-check');
 
 describe('MonitorService', () => {
-  let service: MonitorService;
-  let repoMock: any;
-  let eventEmitterMock: any;
+  const update = jest.fn();
+  const notify = jest.fn();
 
-  beforeEach(async () => {
-    repoMock = { find: jest.fn(), save: jest.fn() };
-    eventEmitterMock = { emit: jest.fn() };
+  const target = (overrides: Partial<MonitorTarget> = {}) =>
+    ({
+      id: '1',
+      name: 'site',
+      currentStatus: MonitorStatus.UP,
+      alertOnDown: true,
+      alertOnUp: true,
+      destination: { platformChannelId: 'canal' },
+      ...overrides,
+    }) as MonitorTarget;
 
-    const module: TestingModule = await Test.createTestingModule({
-      providers: [
-        MonitorService,
-        { provide: getRepositoryToken(MonitorTarget), useValue: repoMock },
-        { provide: EventEmitter2, useValue: eventEmitterMock },
-      ],
-    }).compile();
+  const check = (...targets: MonitorTarget[]) =>
+    new MonitorService(
+      {
+        find: () => Promise.resolve(targets),
+        update,
+      } as unknown as Repository<MonitorTarget>,
+      {} as DestinationService,
+      { notify } as unknown as NotificationService,
+    ).checkTargets();
 
-    service = module.get<MonitorService>(MonitorService);
-    global.fetch = jest.fn() as jest.Mock; // Mockamos a chamada HTTP
+  beforeEach(() => {
+    jest.resetAllMocks();
+    Logger.overrideLogger(false);
+    jest.mocked(isTargetUp).mockResolvedValue(false);
   });
 
-  it('não deve salvar no banco ou emitir evento se o status do site continuar o mesmo', async () => {
-    const target = {
-      id: '1', name: 'Site', type: MonitorType.HTTP, currentStatus: MonitorStatus.UP, alertOnDown: true
-    };
-    repoMock.find.mockResolvedValue([target]);
-    (global.fetch as jest.Mock).mockResolvedValue({ ok: true }); // Responde HTTP 200
+  it('não alerta de novo enquanto o status não muda', async () => {
+    await check(target({ currentStatus: MonitorStatus.DOWN }));
 
-    await service.checkTargets();
-
-    expect(repoMock.save).not.toHaveBeenCalled();
-    expect(eventEmitterMock.emit).not.toHaveBeenCalled();
+    expect(notify).not.toHaveBeenCalled();
   });
 
-  it('deve salvar e emitir evento caso o serviço pare de responder', async () => {
-    const target = {
-      id: '1', name: 'Site', type: MonitorType.HTTP, currentStatus: MonitorStatus.UP, alertOnDown: true
-    };
-    repoMock.find.mockResolvedValue([target]);
-    (global.fetch as jest.Mock).mockRejectedValue(new Error('Network error')); // Simula queda do site
+  it('registra a queda sem alertar quando o alerta está desligado', async () => {
+    await check(target({ alertOnDown: false }));
 
-    await service.checkTargets();
+    expect(notify).not.toHaveBeenCalled();
+    expect(update).toHaveBeenCalledWith('1', {
+      currentStatus: MonitorStatus.DOWN,
+    });
+  });
 
-    expect(repoMock.save).toHaveBeenCalled();
-    expect(target.currentStatus).toBe(MonitorStatus.DOWN);
-    expect(eventEmitterMock.emit).toHaveBeenCalledWith('webhook.received', expect.any(Object));
+  it('mantém o status antigo se o alerta não entrou na fila, para alertar na próxima checagem', async () => {
+    notify.mockRejectedValue(new ServiceUnavailableException());
+
+    await check(target());
+
+    expect(update).not.toHaveBeenCalled();
+  });
+
+  it('continua alertando os outros serviços quando um deles falha', async () => {
+    notify.mockRejectedValueOnce(new ServiceUnavailableException());
+
+    await check(target(), target({ id: '2' }));
+
+    expect(update).toHaveBeenCalledWith('2', {
+      currentStatus: MonitorStatus.DOWN,
+    });
   });
 });

@@ -1,9 +1,7 @@
 import { Module } from '@nestjs/common';
 import { TypeOrmModule } from '@nestjs/typeorm';
 import { ConfigService } from '@nestjs/config';
-import { User } from './entities/user.entity';
-import { MonitorTarget } from './entities/monitor-target.entity';
-import { OutboundDestination } from './entities/outbound-destination.entity';
+import { driverOptions, entities, migrations } from './schema';
 
 @Module({
   imports: [
@@ -11,17 +9,20 @@ import { OutboundDestination } from './entities/outbound-destination.entity';
       inject: [ConfigService],
       useFactory: (configService: ConfigService) => ({
         type: 'mysql',
-        host: configService.get<string>('DB_HOST'),
-        port: configService.get<number>('DB_PORT'),
-        username: configService.get<string>('DB_USER'),
-        password: configService.get<string>('DB_PASSWORD'),
-        database: configService.get<string>('DB_NAME'),
-        entities: [User, MonitorTarget, OutboundDestination],
-        synchronize: true, // Atenção: em produção, use migrations
+        host: configService.getOrThrow<string>('DB_HOST'),
+        port: Number(configService.getOrThrow<string>('DB_PORT')),
+        username: configService.getOrThrow<string>('DB_USER'),
+        password: configService.getOrThrow<string>('DB_PASSWORD'),
+        database: configService.getOrThrow<string>('DB_NAME'),
+        entities,
+        migrations,
+        migrationsRun: true,
+        synchronize: false,
+        extra: driverOptions,
       }),
     }),
     // Registra as entidades para poderem ser injetadas como Repositories
-    TypeOrmModule.forFeature([User, MonitorTarget, OutboundDestination]),
+    TypeOrmModule.forFeature(entities),
   ],
   exports: [TypeOrmModule], // Exporta para outros módulos usarem o banco
 })
