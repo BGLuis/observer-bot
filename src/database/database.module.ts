@@ -14,6 +14,7 @@ import { driverOptions, entities, migrations } from './schema';
         username: configService.getOrThrow<string>('DB_USER'),
         password: configService.getOrThrow<string>('DB_PASSWORD'),
         database: configService.getOrThrow<string>('DB_NAME'),
+        timezone: 'Z',
         entities,
         migrations,
         migrationsRun: true,

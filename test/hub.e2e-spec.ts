@@ -5,13 +5,18 @@ import { getQueueToken } from '@nestjs/bullmq';
 import { INestApplication, Logger } from '@nestjs/common';
 import { SchedulerRegistry } from '@nestjs/schedule';
 import { Test } from '@nestjs/testing';
+import { getRepositoryToken } from '@nestjs/typeorm';
 import { Queue } from 'bullmq';
 import { Client } from 'discord.js';
 import request from 'supertest';
+import { Repository } from 'typeorm';
 import type { App } from 'supertest/types';
 import { AppModule } from '../src/app.module';
+import { Heartbeat } from '../src/database/entities/heartbeat.entity';
+import { HeartbeatService } from '../src/heartbeat/heartbeat.service';
 import { MonitorService } from '../src/monitor/monitor.service';
 import { NOTIFICATIONS_QUEUE } from '../src/notification/notification.constants';
+import { SummaryService } from '../src/summary/summary.service';
 import { FakeDiscord } from './fake-discord';
 
 describe('Hub de notificações (e2e)', () => {
@@ -184,6 +189,140 @@ describe('Hub de notificações (e2e)', () => {
       await discord.run(channelId, 'monitor', 'remover', { nome: 'site' });
     }
   });
+
+  it('agrupa erros idênticos e publica o total ao fim da janela', async () => {
+    const { path, token } = await createWebhook('loja');
+    const error = { title: 'Banco fora do ar', level: 'error' };
+
+    for (let i = 0; i < 5; i++) {
+      await post(path, token, error).expect(202);
+    }
+    await post(path, token, { ...error, title: 'Outro erro' }).expect(202);
+
+    await closeRepeatWindows();
+    await waitFor(() => discord.messagesIn(channelId).length === 3);
+    expect(
+      discord
+        .messagesIn(channelId)
+        .map(({ embeds: [{ title, description }] }) => [title, description]),
+    ).toEqual([
+      ['Banco fora do ar', undefined],
+      ['Outro erro', undefined],
+      ['Banco fora do ar', 'Ocorreu mais 4 vezes em 5 minutos.'],
+    ]);
+
+    // Encerrada a janela, uma nova ocorrência volta a ser avisada na hora
+    await post(path, token, error).expect(202);
+    await waitFor(() => discord.messagesIn(channelId).length === 4);
+    await closeRepeatWindows();
+  });
+
+  it('publica todas as notificações iguais que não são problemas', async () => {
+    const { path, token } = await createWebhook('loja');
+
+    await post(path, token, { title: 'Novo pedido' }).expect(202);
+    await post(path, token, { title: 'Novo pedido' }).expect(202);
+
+    await waitFor(() => discord.messagesIn(channelId).length === 2);
+  });
+
+  it('menciona o cargo do canal só nos erros', async () => {
+    const { path, token } = await createWebhook('loja');
+    await discord.run(channelId, 'canal', 'mencionar', {
+      cargo: { id: 'plantao' },
+    });
+
+    await post(path, token, { title: 'Novo pedido' }).expect(202);
+    await waitFor(() => discord.messagesIn(channelId).length === 1);
+    await post(path, token, { title: 'Falhou', level: 'error' }).expect(202);
+    await waitFor(() => discord.messagesIn(channelId).length === 2);
+
+    const [info, error] = discord.messagesIn(channelId);
+    expect(info.allowedMentions.roles).toEqual([]);
+    expect(error.content).toBe('<@&plantao> 🚨 loja');
+    expect(error.allowedMentions.roles).toEqual(['plantao']);
+    await closeRepeatWindows();
+  });
+
+  it('não aceita o @everyone como cargo a mencionar', async () => {
+    const reply = await discord.run(channelId, 'canal', 'mencionar', {
+      cargo: { id: 'servidor' },
+    });
+
+    expect(reply).toContain('Escolha um cargo');
+  });
+
+  it('avisa quando a rotina para de dar sinal e quando volta', async () => {
+    const heartbeatService = app.get(HeartbeatService, { strict: false });
+    const heartbeats = app.get<Repository<Heartbeat>>(
+      getRepositoryToken(Heartbeat),
+      { strict: false },
+    );
+    const reply = await discord.run(channelId, 'heartbeat', 'criar', {
+      nome: 'backup',
+      intervalo: '26h',
+    });
+    const id = /\/heartbeats\/([\w-]+)/.exec(reply)![1];
+    const hoursAgo = (hours: number) =>
+      new Date(Date.now() - hours * 60 * 60 * 1000);
+
+    await heartbeats.update(id, { lastSignalAt: hoursAgo(25) });
+    await heartbeatService.checkHeartbeats();
+    await heartbeats.update(id, { lastSignalAt: hoursAgo(27) });
+    await heartbeatService.checkHeartbeats();
+    await heartbeatService.checkHeartbeats();
+
+    await request(app.getHttpServer()).post(`/heartbeats/${id}`).expect(204);
+    await heartbeatService.checkHeartbeats();
+
+    await waitFor(() => discord.messagesIn(channelId).length === 2);
+    expect(
+      discord.messagesIn(channelId).map(({ embeds }) => embeds[0].title),
+    ).toEqual(['backup parou de dar sinal', 'backup voltou a dar sinal']);
+    await request(app.getHttpServer())
+      .post(`/heartbeats/${randomUUID()}`)
+      .expect(404);
+  });
+
+  it('resume o dia só nos canais que pediram e recomeça a contagem', async () => {
+    const summaryService = app.get(SummaryService, { strict: false });
+    const { path, token } = await createWebhook('loja');
+    await post(path, token, { title: 'Novo pedido' }).expect(202);
+    await post(path, token, { title: 'Falhou', level: 'error' }).expect(202);
+    const silentChannelId = channelId;
+    channelId = randomUUID();
+    const blog = await createWebhook('blog');
+    await post(blog.path, blog.token).expect(202);
+    await post(blog.path, blog.token, { level: 'error', title: 'x' });
+    await discord.run(channelId, 'canal', 'resumo', { ativo: true });
+    await closeRepeatWindows();
+
+    await summaryService.sendDailySummaries();
+    await summaryService.sendDailySummaries();
+
+    const summaries = (id: string) =>
+      discord
+        .messagesIn(id)
+        .filter(({ content }) => content.includes('Resumo diário'))
+        .map(({ embeds }) => embeds[0].description);
+    await waitFor(() => summaries(channelId).length === 2);
+    expect(summaries(channelId)).toEqual([
+      '**Webhooks**\n• blog: 2 eventos (1 com erro)',
+      '**Webhooks**\n• blog: 0 eventos',
+    ]);
+    expect(summaries(silentChannelId)).toEqual([]);
+  });
+
+  /** Adianta o fim das janelas de agrupamento abertas. */
+  async function closeRepeatWindows() {
+    await waitFor(async () => (await queue.getWaitingCount()) === 0);
+    for (const job of await queue.getDelayed()) {
+      await job.promote();
+    }
+    await waitFor(
+      async () => (await queue.getJobCountByTypes('waiting', 'active')) === 0,
+    );
+  }
 });
 
 async function waitFor(condition: () => boolean | Promise<boolean>) {

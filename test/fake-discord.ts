@@ -4,6 +4,7 @@ export interface SentMessage {
   channelId: string;
   content: string;
   embeds: { title?: string; description?: string }[];
+  allowedMentions: { roles: string[] };
 }
 
 /** Substitui o Client do discord.js: guarda o que seria enviado e dispara comandos. */
@@ -37,11 +38,12 @@ export class FakeDiscord extends EventEmitter {
     channelId: string,
     command: string,
     subcommand: string,
-    options: Record<string, string> = {},
+    options: Record<string, unknown> = {},
   ): Promise<string> {
     return new Promise((resolve) => {
       this.emit('interactionCreate', {
         channelId,
+        guildId: 'servidor',
         commandName: command,
         isChatInputCommand: () => true,
         isContextMenuCommand: () => false,
@@ -51,6 +53,8 @@ export class FakeDiscord extends EventEmitter {
           getSubcommandGroup: () => null,
           getSubcommand: () => subcommand,
           getString: (name: string) => options[name],
+          getBoolean: (name: string) => options[name],
+          getRole: (name: string) => options[name] ?? null,
         },
         reply: ({ content }: { content: string }) => resolve(content),
       });

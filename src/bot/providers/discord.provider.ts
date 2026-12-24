@@ -13,7 +13,7 @@ export class DiscordProvider implements IBotProvider {
 
   async sendMessage(
     destinationId: string,
-    { content, embeds }: NotificationMessage,
+    { content, embeds, mentionRoleId }: NotificationMessage,
   ): Promise<boolean> {
     try {
       const channel = await this.client.channels.fetch(destinationId);
@@ -26,10 +26,13 @@ export class DiscordProvider implements IBotProvider {
       }
 
       await channel.send({
-        content,
+        content: mentionRoleId ? `<@&${mentionRoleId}> ${content}` : content,
         embeds,
-        // O conteúdo vem de fora: sem isso, um webhook poderia mencionar @everyone.
-        allowedMentions: { parse: [] },
+        // O conteúdo vem de fora: sem isso, um webhook poderia mencionar @everyone ou outro cargo.
+        allowedMentions: {
+          parse: [],
+          roles: mentionRoleId ? [mentionRoleId] : [],
+        },
       });
 
       this.logger.log(

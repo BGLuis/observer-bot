@@ -21,6 +21,13 @@ export class WebhookRoute {
   @Column({ type: 'char', length: 64 })
   tokenHash: string;
 
+  /** Eventos desde o último resumo diário. */
+  @Column({ default: 0 })
+  eventCount: number;
+
+  @Column({ default: 0 })
+  errorCount: number;
+
   @ManyToOne(() => OutboundDestination, {
     nullable: false,
     onDelete: 'CASCADE',

@@ -52,6 +52,13 @@ export class MonitorTarget {
   @Column({ type: 'enum', enum: MonitorStatus, default: MonitorStatus.UP })
   currentStatus: MonitorStatus;
 
+  /** Checagens desde o último resumo diário. */
+  @Column({ default: 0 })
+  checkCount: number;
+
+  @Column({ default: 0 })
+  failedCheckCount: number;
+
   @ManyToOne(() => User)
   user: User;
 

@@ -1,6 +1,6 @@
 # Observer Bot
 
-Hub de notificações no Discord. Seus sites enviam eventos por webhook e o bot publica cada um no canal que você escolheu. Ele também monitora serviços e avisa quando caem ou voltam.
+Hub de notificações no Discord. Seus sites enviam eventos por webhook e o bot publica cada um no canal que você escolheu. Ele também avisa quando um serviço cai, quando uma rotina para de rodar e quando um certificado ou domínio está para vencer.
 
 ## 📋 Motivo
 
@@ -40,7 +40,7 @@ npm run start:dev
 
 ## 🤖 Comandos
 
-Por padrão, só quem tem a permissão **Gerenciar servidor** vê os comandos `/webhook` e `/monitor`. Eles valem para o canal em que são usados.
+Por padrão, só quem tem a permissão **Gerenciar servidor** vê os comandos, exceto o `/ping`. Eles valem para o canal em que são usados.
 
 | Comando | O que faz |
 | :--- | :--- |
@@ -50,6 +50,11 @@ Por padrão, só quem tem a permissão **Gerenciar servidor** vê os comandos `/
 | `/monitor adicionar endereco nome` | Checa `https://site.com` ou `tcp://host:porta` a cada minuto |
 | `/monitor listar` | Mostra os monitores do canal e o status de cada um |
 | `/monitor remover nome` | Remove o monitor |
+| `/heartbeat criar nome intervalo` | Cria uma URL para sua rotina chamar e avisa se ela passar do intervalo (`30m`, `26h`, `8d`) sem dar sinal |
+| `/heartbeat listar` | Mostra os heartbeats do canal e o último sinal de cada um |
+| `/heartbeat remover nome` | Remove o heartbeat |
+| `/canal mencionar cargo` | Menciona o cargo nas notificações de erro; sem cargo, para de mencionar |
+| `/canal resumo ativo` | Liga ou desliga o resumo diário do canal |
 | `/ping` | Verifica se o bot está online |
 
 ## 📨 Enviar uma notificação
@@ -78,7 +83,23 @@ Todos os campos são opcionais. Um JSON sem `title` e sem `message` é publicado
 | `429` | Mais de 120 requisições por minuto no mesmo webhook |
 | `503` | Fila indisponível: tente de novo |
 
+Quando o mesmo `warning` ou `error` se repete, o primeiro é publicado na hora e os idênticos dos 5 minutos seguintes viram uma única mensagem com o total. Notificações `info` e `success` nunca são agrupadas.
+
 A documentação interativa da API fica em `/api-docs`.
+
+## ⏱️ Acompanhar backups e rotinas
+
+Crie um heartbeat com um intervalo um pouco maior que o da rotina, como `26h` para algo diário, e chame a URL só quando ela terminar bem:
+
+```sh
+0 3 * * * /opt/backup.sh && curl -fsS --retry 3 -X POST https://hub.exemplo.com/heartbeats/ID
+```
+
+## 📅 Avisos das 9h
+
+- **Certificado SSL** dos monitores `https://`: 7 dias antes de vencer e todo dia a partir de 3 dias.
+- **Domínio** dos monitores HTTP: 30, 15 e 7 dias antes e todo dia a partir de 3 dias. A data vem da consulta pública (RDAP) ao registro de cada extensão. Algumas não a publicam: nesse caso não há aviso, e isso aparece no log.
+- **Resumo diário**, nos canais em que foi ligado: eventos e erros de cada webhook, tempo no ar de cada monitor e situação dos heartbeats.
 
 ## ⚙️ Variáveis de ambiente
 
@@ -86,6 +107,7 @@ A documentação interativa da API fica em `/api-docs`.
 | :--- | :--- | :--- |
 | `DISCORD_BOT_TOKEN` | Token do bot | |
 | `PUBLIC_URL` | Endereço público da API, usado na URL dos webhooks | `http://localhost:3000` |
+| `TZ` | Fuso horário dos avisos das 9h | `America/Sao_Paulo` |
 | `DB_HOST`, `DB_PORT` | Endereço do MySQL; o compose define os dois para a API | `localhost`, `3306` |
 | `DB_NAME`, `DB_USER`, `DB_PASSWORD` | Banco e credenciais da aplicação | `observer_db`, `observer_user` |
 | `DB_ROOT_PASSWORD` | Senha do root do MySQL, usada só pelo compose | |

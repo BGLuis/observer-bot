@@ -74,9 +74,17 @@ export class MonitorService {
   }
 
   private async checkTarget(target: MonitorTarget): Promise<void> {
-    const newStatus = (await isTargetUp(target))
-      ? MonitorStatus.UP
-      : MonitorStatus.DOWN;
+    const isUp = await isTargetUp(target);
+    await this.targetRepository.increment({ id: target.id }, 'checkCount', 1);
+    if (!isUp) {
+      await this.targetRepository.increment(
+        { id: target.id },
+        'failedCheckCount',
+        1,
+      );
+    }
+
+    const newStatus = isUp ? MonitorStatus.UP : MonitorStatus.DOWN;
     if (target.currentStatus === newStatus) {
       return;
     }

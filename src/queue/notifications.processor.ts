@@ -4,18 +4,30 @@ import { Job } from 'bullmq';
 import { DiscordProvider } from '../bot/providers/discord.provider';
 import { Platform } from '../database/entities/outbound-destination.entity';
 import { NOTIFICATIONS_QUEUE } from '../notification/notification.constants';
+import {
+  FLUSH_REPEATS,
+  NotificationService,
+} from '../notification/notification.service';
 import type { NotificationJob } from '../notification/notification.service';
 
 @Processor(NOTIFICATIONS_QUEUE)
 export class NotificationsProcessor extends WorkerHost {
   private readonly logger = new Logger(NotificationsProcessor.name);
 
-  constructor(private readonly discordProvider: DiscordProvider) {
+  constructor(
+    private readonly discordProvider: DiscordProvider,
+    private readonly notificationService: NotificationService,
+  ) {
     super();
   }
 
   async process(job: Job<NotificationJob>): Promise<boolean> {
     this.logger.log(`Processando Job ID ${job.id} (Tipo: ${job.name})...`);
+
+    if (job.name === FLUSH_REPEATS) {
+      await this.notificationService.flushRepeats(job.data);
+      return true;
+    }
 
     const { platform, destinationId, message } = job.data;
 

@@ -29,6 +29,13 @@ export class OutboundDestination {
   @Column()
   platformChannelId: string;
 
+  /** Cargo mencionado nas notificações de erro. */
+  @Column({ type: 'varchar', nullable: true })
+  mentionRoleId: string | null;
+
+  @Column({ default: false })
+  dailySummary: boolean;
+
   @ManyToOne(() => User)
   user: User;
 

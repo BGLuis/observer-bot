@@ -62,6 +62,13 @@ export class WebhookRouteService {
     return isValid ? route : null;
   }
 
+  async countEvent(routeId: string, isError: boolean): Promise<void> {
+    await this.routeRepository.increment({ id: routeId }, 'eventCount', 1);
+    if (isError) {
+      await this.routeRepository.increment({ id: routeId }, 'errorCount', 1);
+    }
+  }
+
   private findInChannel(channelId: string, name: string) {
     return this.routeRepository.findOneBy({
       name,

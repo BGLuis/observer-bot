@@ -31,6 +31,7 @@ describe('MonitorService', () => {
       {
         find: () => Promise.resolve(targets),
         update,
+        increment: jest.fn(),
       } as unknown as Repository<MonitorTarget>,
       {} as DestinationService,
       { notify } as unknown as NotificationService,

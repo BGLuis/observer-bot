@@ -8,7 +8,11 @@ describe('DiscordProvider', () => {
   const provider = new DiscordProvider({
     channels: { fetch },
   } as unknown as Client);
-  const message = { content: '@everyone oi', embeds: [] };
+  const message = {
+    level: 'info' as const,
+    content: '@everyone oi',
+    embeds: [],
+  };
 
   beforeEach(() => {
     jest.resetAllMocks();
@@ -19,8 +23,9 @@ describe('DiscordProvider', () => {
   it('envia a mensagem sem permitir que o conteúdo mencione alguém', async () => {
     expect(await provider.sendMessage('123', message)).toBe(true);
     expect(send).toHaveBeenCalledWith({
-      ...message,
-      allowedMentions: { parse: [] },
+      content: '@everyone oi',
+      embeds: [],
+      allowedMentions: { parse: [], roles: [] },
     });
   });
 

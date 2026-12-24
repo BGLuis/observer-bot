@@ -14,6 +14,7 @@ describe('NotificationService', () => {
 
     await expect(
       new NotificationService(queue).notify({} as OutboundDestination, {
+        level: 'info',
         content: 'oi',
         embeds: [],
       }),

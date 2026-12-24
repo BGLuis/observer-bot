@@ -2,6 +2,7 @@ import { Module } from '@nestjs/common';
 import { BullModule } from '@nestjs/bullmq';
 import { ConfigService } from '@nestjs/config';
 import { BotModule } from '../bot/bot.module';
+import { NotificationModule } from '../notification/notification.module';
 import { NotificationsProcessor } from './notifications.processor';
 
 @Module({
@@ -16,6 +17,7 @@ import { NotificationsProcessor } from './notifications.processor';
         },
       }),
     }),
+    NotificationModule,
     BotModule, // Importado para que o Processor consiga usar o DiscordProvider
   ],
   providers: [NotificationsProcessor],

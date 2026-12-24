@@ -4,6 +4,7 @@ import {
   Controller,
   HttpCode,
   HttpStatus,
+  Logger,
   Post,
   Req,
   UseGuards,
@@ -19,6 +20,7 @@ import {
 import { ThrottlerGuard } from '@nestjs/throttler';
 import { buildNotificationMessage } from '../notification/notification-message';
 import { NotificationService } from '../notification/notification.service';
+import { WebhookRouteService } from './webhook-route.service';
 import { WebhookTokenGuard } from './webhook-token.guard';
 import type { WebhookRequest } from './webhook-token.guard';
 
@@ -26,7 +28,12 @@ import type { WebhookRequest } from './webhook-token.guard';
 @ApiBearerAuth()
 @Controller('webhooks')
 export class WebhookController {
-  constructor(private readonly notificationService: NotificationService) {}
+  private readonly logger = new Logger(WebhookController.name);
+
+  constructor(
+    private readonly notificationService: NotificationService,
+    private readonly webhookRouteService: WebhookRouteService,
+  ) {}
 
   @Post(':routeId')
   // O token vem antes para que requisições sem credencial não gastem a cota da rota.
@@ -76,10 +83,18 @@ export class WebhookController {
       );
     }
 
-    await this.notificationService.notify(
+    const message = buildNotificationMessage(webhookRoute.name, payload);
+    await this.notificationService.notifyGrouped(
       webhookRoute.destination,
-      buildNotificationMessage(webhookRoute.name, payload),
+      message,
     );
+
+    // A notificação já está na fila: um erro aqui faria o site reenviá-la.
+    await this.webhookRouteService
+      .countEvent(webhookRoute.id, message.level === 'error')
+      .catch((error: unknown) =>
+        this.logger.error('Falha ao contar o evento para o resumo', error),
+      );
 
     return { status: 'Accepted', message: 'Webhook está sendo processado.' };
   }

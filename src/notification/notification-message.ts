@@ -1,8 +1,10 @@
 import type { APIEmbed } from 'discord.js';
 
 export interface NotificationMessage {
+  level: NotificationLevel;
   content: string;
   embeds: APIEmbed[];
+  mentionRoleId?: string;
 }
 
 const LEVELS = {
@@ -30,17 +32,20 @@ export function buildNotificationMessage(
   const fields = payload as Record<string, unknown>;
   const title = nonEmptyString(fields.title);
   const message = nonEmptyString(fields.message);
-  const { icon, color } = LEVELS[toLevel(fields.level)];
+  const level = toLevel(fields.level);
+  const { icon, color } = LEVELS[level];
   const content = `${icon} ${source}`;
 
   if (!title && !message) {
     return {
+      level,
       content,
       embeds: [{ description: toJsonBlock(payload), color }],
     };
   }
 
   return {
+    level,
     content,
     embeds: [
       {
@@ -51,6 +56,11 @@ export function buildNotificationMessage(
       },
     ],
   };
+}
+
+/** Data que cada pessoa vê no próprio fuso, como "há 3 horas". */
+export function relativeTime(date: Date): string {
+  return `<t:${Math.floor(date.getTime() / 1000)}:R>`;
 }
 
 function nonEmptyString(value: unknown): string | undefined {

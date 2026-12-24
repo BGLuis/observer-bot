@@ -26,4 +26,14 @@ export class DestinationService {
     );
     return this.destinationRepository.findOneByOrFail(channel);
   }
+
+  async configureDiscordChannel(
+    channelId: string,
+    settings: Partial<
+      Pick<OutboundDestination, 'mentionRoleId' | 'dailySummary'>
+    >,
+  ): Promise<void> {
+    const { id } = await this.registerDiscordChannel(channelId);
+    await this.destinationRepository.update(id, settings);
+  }
 }
