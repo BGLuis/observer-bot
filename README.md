@@ -1,98 +1,115 @@
-<p align="center">
-  <a href="http://nestjs.com/" target="blank"><img src="https://nestjs.com/img/logo-small.svg" width="120" alt="Nest Logo" /></a>
-</p>
+# Observer Bot
 
-[circleci-image]: https://img.shields.io/circleci/build/github/nestjs/nest/master?token=abc123def456
-[circleci-url]: https://circleci.com/gh/nestjs/nest
+Hub de notificações no Discord. Seus sites enviam eventos por webhook e o bot publica cada um no canal que você escolheu. Ele também monitora serviços e avisa quando caem ou voltam.
 
-  <p align="center">A progressive <a href="http://nodejs.org" target="_blank">Node.js</a> framework for building efficient and scalable server-side applications.</p>
-    <p align="center">
-<a href="https://www.npmjs.com/~nestjscore" target="_blank"><img src="https://img.shields.io/npm/v/@nestjs/core.svg" alt="NPM Version" /></a>
-<a href="https://www.npmjs.com/~nestjscore" target="_blank"><img src="https://img.shields.io/npm/l/@nestjs/core.svg" alt="Package License" /></a>
-<a href="https://www.npmjs.com/~nestjscore" target="_blank"><img src="https://img.shields.io/npm/dm/@nestjs/common.svg" alt="NPM Downloads" /></a>
-<a href="https://circleci.com/gh/nestjs/nest" target="_blank"><img src="https://img.shields.io/circleci/build/github/nestjs/nest/master" alt="CircleCI" /></a>
-<a href="https://discord.gg/G7Qnnhy" target="_blank"><img src="https://img.shields.io/badge/discord-online-brightgreen.svg" alt="Discord"/></a>
-<a href="https://opencollective.com/nest#backer" target="_blank"><img src="https://opencollective.com/nest/backers/badge.svg" alt="Backers on Open Collective" /></a>
-<a href="https://opencollective.com/nest#sponsor" target="_blank"><img src="https://opencollective.com/nest/sponsors/badge.svg" alt="Sponsors on Open Collective" /></a>
-  <a href="https://paypal.me/kamilmysliwiec" target="_blank"><img src="https://img.shields.io/badge/Donate-PayPal-ff3f59.svg" alt="Donate us"/></a>
-    <a href="https://opencollective.com/nest#sponsor"  target="_blank"><img src="https://img.shields.io/badge/Support%20us-Open%20Collective-41B883.svg" alt="Support us"></a>
-  <a href="https://twitter.com/nestframework" target="_blank"><img src="https://img.shields.io/twitter/follow/nestframework.svg?style=social&label=Follow" alt="Follow us on Twitter"></a>
-</p>
-  <!--[![Backers on Open Collective](https://opencollective.com/nest/backers/badge.svg)](https://opencollective.com/nest#backer)
-  [![Sponsors on Open Collective](https://opencollective.com/nest/sponsors/badge.svg)](https://opencollective.com/nest#sponsor)-->
+## 📋 Motivo
 
-## Description
+Centralizar em um bot do Discord as notificações de vários sites, que as enviam por webhooks.
 
-[Nest](https://github.com/nestjs/nest) framework TypeScript starter repository.
+## 💻 Como iniciar
 
-## Project setup
+### Requisitos
 
-```bash
-$ npm install
+- [Docker](https://docs.docker.com/get-docker/) com Compose
+- [Node.js](https://nodejs.org/) 22.12 ou mais recente (execução local)
+
+### 1. Crie o bot no Discord
+
+1. Crie uma aplicação no [portal de desenvolvedores](https://discord.com/developers/applications).
+2. Em **Bot**, gere o token e desative **Public Bot**, para que só você possa adicioná-lo a servidores.
+3. Em **OAuth2 > URL Generator**, marque os escopos `bot` e `applications.commands` e as permissões **View Channels**, **Send Messages** e **Embed Links**. Abra a URL gerada para convidar o bot.
+
+### 2. Configure e suba
+
+```sh
+cp .env.example .env   # preencha o token e as senhas
+docker compose up -d --build --wait
 ```
 
-## Compile and run the project
+As migrations rodam sozinhas quando a API inicia. Para gerar cada senha, use `openssl rand -hex 24`.
 
-```bash
-# development
-$ npm run start
+Para desenvolver com a API fora do Docker:
 
-# watch mode
-$ npm run start:dev
-
-# production mode
-$ npm run start:prod
+```sh
+docker compose up -d mysql redis
+npm ci
+npm run start:dev
 ```
 
-## Run tests
+> Em produção, coloque um proxy com HTTPS na frente da porta 3000: o token dos webhooks vai no cabeçalho de cada requisição.
 
-```bash
-# unit tests
-$ npm run test
+## 🤖 Comandos
 
-# e2e tests
-$ npm run test:e2e
+Por padrão, só quem tem a permissão **Gerenciar servidor** vê os comandos `/webhook` e `/monitor`. Eles valem para o canal em que são usados.
 
-# test coverage
-$ npm run test:cov
+| Comando | O que faz |
+| :--- | :--- |
+| `/webhook criar nome` | Cria um webhook para o canal e mostra a URL e o token, uma única vez |
+| `/webhook listar` | Lista os webhooks do canal |
+| `/webhook remover nome` | Remove o webhook, e o token deixa de funcionar |
+| `/monitor adicionar endereco nome` | Checa `https://site.com` ou `tcp://host:porta` a cada minuto |
+| `/monitor listar` | Mostra os monitores do canal e o status de cada um |
+| `/monitor remover nome` | Remove o monitor |
+| `/ping` | Verifica se o bot está online |
+
+## 📨 Enviar uma notificação
+
+```sh
+curl -X POST "$WEBHOOK_URL" \
+  -H "Authorization: Bearer $WEBHOOK_TOKEN" \
+  -H "Content-Type: application/json" \
+  -d '{"title": "Novo pedido", "message": "Pedido #123 confirmado", "level": "success"}'
 ```
 
-## Deployment
+| Campo | Descrição |
+| :--- | :--- |
+| `title` | Título, até 256 caracteres |
+| `message` | Texto, até 4096 caracteres; aceita a formatação do Discord |
+| `level` | `info` (padrão), `success`, `warning` ou `error`: define a cor e o ícone |
+| `url` | Link aberto ao clicar no título |
 
-When you're ready to deploy your NestJS application to production, there are some key steps you can take to ensure it runs as efficiently as possible. Check out the [deployment documentation](https://docs.nestjs.com/deployment) for more information.
+Todos os campos são opcionais. Um JSON sem `title` e sem `message` é publicado como veio.
 
-If you are looking for a cloud-based platform to deploy your NestJS application, check out [Mau](https://mau.nestjs.com), our official platform for deploying NestJS applications on AWS. Mau makes deployment straightforward and fast, requiring just a few simple steps:
+| Resposta | Significado |
+| :--- | :--- |
+| `202` | Na fila de envio. Se o Discord falhar, o bot tenta de novo por cerca de 10 minutos |
+| `400` | O corpo não é JSON |
+| `401` | Webhook ou token inválido |
+| `429` | Mais de 120 requisições por minuto no mesmo webhook |
+| `503` | Fila indisponível: tente de novo |
 
-```bash
-$ npm install -g @nestjs/mau
-$ mau deploy
+A documentação interativa da API fica em `/api-docs`.
+
+## ⚙️ Variáveis de ambiente
+
+| Variável | Descrição | Exemplo |
+| :--- | :--- | :--- |
+| `DISCORD_BOT_TOKEN` | Token do bot | |
+| `PUBLIC_URL` | Endereço público da API, usado na URL dos webhooks | `http://localhost:3000` |
+| `DB_HOST`, `DB_PORT` | Endereço do MySQL; o compose define os dois para a API | `localhost`, `3306` |
+| `DB_NAME`, `DB_USER`, `DB_PASSWORD` | Banco e credenciais da aplicação | `observer_db`, `observer_user` |
+| `DB_ROOT_PASSWORD` | Senha do root do MySQL, usada só pelo compose | |
+| `REDIS_HOST`, `REDIS_PORT` | Endereço do Redis; o compose define os dois para a API | `localhost`, `6379` |
+| `REDIS_PASSWORD` | Senha do Redis | |
+
+## 🧪 Testes
+
+```sh
+npm test                                                 # unitários
+docker compose -f docker-compose.test.yml up -d --wait   # banco e fila descartáveis
+npm run test:e2e
 ```
 
-With Mau, you can deploy your application in just a few clicks, allowing you to focus on building features rather than managing infrastructure.
+Teste de carga, com os dados de um webhook criado para isso (ele publica 100 mensagens no canal):
 
-## Resources
+```sh
+WEBHOOK_URL=... WEBHOOK_TOKEN=... docker compose -f docker-compose.k6.yml up
+```
 
-Check out a few resources that may come in handy when working with NestJS:
+## 🗄️ Alterar o banco
 
-- Visit the [NestJS Documentation](https://docs.nestjs.com) to learn more about the framework.
-- For questions and support, please visit our [Discord channel](https://discord.gg/G7Qnnhy).
-- To dive deeper and get more hands-on experience, check out our official video [courses](https://courses.nestjs.com/).
-- Deploy your application to AWS with the help of [NestJS Mau](https://mau.nestjs.com) in just a few clicks.
-- Visualize your application graph and interact with the NestJS application in real-time using [NestJS Devtools](https://devtools.nestjs.com).
-- Need help with your project (part-time to full-time)? Check out our official [enterprise support](https://enterprise.nestjs.com).
-- To stay in the loop and get updates, follow us on [X](https://x.com/nestframework) and [LinkedIn](https://linkedin.com/company/nestjs).
-- Looking for a job, or have a job to offer? Check out our official [Jobs board](https://jobs.nestjs.com).
+Depois de mudar uma entidade, gere a migration e adicione a classe em `src/database/schema.ts`:
 
-## Support
-
-Nest is an MIT-licensed open source project. It can grow thanks to the sponsors and support by the amazing backers. If you'd like to join them, please [read more here](https://docs.nestjs.com/support).
-
-## Stay in touch
-
-- Author - [Kamil Myśliwiec](https://twitter.com/kammysliwiec)
-- Website - [https://nestjs.com](https://nestjs.com/)
-- Twitter - [@nestframework](https://twitter.com/nestframework)
-
-## License
-
-Nest is [MIT licensed](https://github.com/nestjs/nest/blob/master/LICENSE).
+```sh
+npm run typeorm -- migration:generate src/database/migrations/nome-da-mudanca
+```
