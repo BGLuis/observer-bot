@@ -1,0 +1,42 @@
+name: ci
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions: {}
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.run_id }}
+  cancel-in-progress: true
+
+jobs:
+  ci:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: read # checkout
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci --ignore-scripts --no-audit --no-fund
+      # Sem --fix: no CI o lint deve falhar, não corrigir
+      - run: npx eslint "{src,test}/**/*.ts"
+      - run: npm run build
+      - run: npm test
+      - run: docker compose -f docker-compose.test.yml up -d --wait
+      - run: npm run test:e2e
+      - name: Check that migrations match the entities
+        run: npm run typeorm -- migration:generate --check src/database/migrations/check
+        env:
+          DB_HOST: 127.0.0.1
+          DB_PORT: 33307
+          DB_USER: observer
+          DB_PASSWORD: test
+          DB_NAME: observer_test
+      - run: npm audit --omit=dev --audit-level=high

@@ -1,0 +1,14 @@
+.git
+.github
+.claude
+node_modules
+dist
+coverage
+test
+performance-test
+*.log
+*.md
+.env*
+Dockerfile*
+docker-compose*.yml
+.dockerignore

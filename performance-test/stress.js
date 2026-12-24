@@ -32,14 +32,17 @@ export const options = {
 
 // Executa o teste de POST (Simulando webhooks chegando)
 export function postWebhook() {
-  const url = 'http://localhost:3000/webhooks/k6-stress-test';
+  const url = __ENV.WEBHOOK_URL;
   const payload = JSON.stringify({
     event: 'stress_test',
     message: 'Testando resiliência da fila do Observer Bot'
   });
 
   const params = {
-    headers: { 'Content-Type': 'application/json' },
+    headers: {
+      'Content-Type': 'application/json',
+      Authorization: `Bearer ${__ENV.WEBHOOK_TOKEN}`,
+    },
   };
 
   const res = http.post(url, payload, params);

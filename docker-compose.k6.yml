@@ -1,9 +1,10 @@
-version: '3.8'
-
 services:
   k6:
     image: grafana/k6:latest
     container_name: observer_k6
+    environment:
+      WEBHOOK_URL: ${WEBHOOK_URL:?URL gerada pelo comando /webhook criar}
+      WEBHOOK_TOKEN: ${WEBHOOK_TOKEN:?token gerado pelo comando /webhook criar}
     volumes:
       - ./performance-test:/scripts
     command: run /scripts/stress.js
