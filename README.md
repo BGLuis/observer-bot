@@ -36,7 +36,7 @@ npm ci
 npm run start:dev
 ```
 
-> Em produção, coloque um proxy ou túnel com HTTPS na frente da porta 3000: o token dos webhooks vai no cabeçalho de cada requisição. O compose só abre as portas para a própria máquina, então o proxy precisa rodar nela. Nunca encaminhe a porta 3001, a da documentação.
+> Em produção, coloque um proxy ou túnel com HTTPS na frente da porta 3000: o token dos webhooks vai no cabeçalho de cada requisição. Por padrão, o compose só abre as portas para a própria máquina; se o proxy rodar em outra, defina `API_BIND` com o IP desta máquina na rede privada. Nunca encaminhe a porta 3001, a da documentação.
 
 ## 🤖 Comandos
 
@@ -116,6 +116,7 @@ Crie um heartbeat com um intervalo um pouco maior que o da rotina, como `26h` pa
 | :--- | :--- | :--- |
 | `DISCORD_BOT_TOKEN` | Token do bot | |
 | `PUBLIC_URL` | Endereço público da API, usado na URL dos webhooks | `http://localhost:3000` |
+| `API_BIND` | IP em que o compose abre a porta 3000; `0.0.0.0` libera para toda a rede | `127.0.0.1` |
 | `TZ` | Fuso horário dos avisos das 9h | `America/Sao_Paulo` |
 | `DB_HOST`, `DB_PORT` | Endereço do MySQL; o compose define os dois para a API | `localhost`, `3306` |
 | `DB_NAME`, `DB_USER`, `DB_PASSWORD` | Banco e credenciais da aplicação | `observer_db`, `observer_user` |
