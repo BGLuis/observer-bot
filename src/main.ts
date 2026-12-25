@@ -1,25 +1,14 @@
 import { NestFactory } from '@nestjs/core';
 import { AppModule } from './app.module';
-import { DocumentBuilder, SwaggerModule } from '@nestjs/swagger';
+import { createDocsApp } from './docs';
 
 async function bootstrap() {
   const app = await NestFactory.create(AppModule);
   app.enableShutdownHooks();
 
-  // Configuração do Swagger
-  const config = new DocumentBuilder()
-    .setTitle('Observer Bot API')
-    .setDescription(
-      'API centralizada para recebimento de Webhooks e envio de alertas (Discord, etc).',
-    )
-    .setVersion('1.0')
-    .addBearerAuth()
-    .addTag('webhooks', 'Rotas para recebimento de eventos externos')
-    .build();
-
-  const document = SwaggerModule.createDocument(app, config);
-  SwaggerModule.setup('api-docs', app, document);
+  const docs = await createDocsApp(app);
 
   await app.listen(3000);
+  await docs.listen(3001, process.env.DOCS_HOST ?? '127.0.0.1');
 }
 void bootstrap();

@@ -3,7 +3,10 @@ services:
     build: .
     container_name: observer_api
     ports:
-      - '3000:3000'
+      # Só esta máquina: o acesso externo passa pelo proxy ou túnel, que aponta para a 3000
+      - '127.0.0.1:3000:3000'
+      # Documentação: não encaminhe esta porta
+      - '127.0.0.1:3001:3001'
     env_file:
       - .env
     environment:
@@ -11,6 +14,8 @@ services:
       DB_PORT: 3306
       REDIS_HOST: redis
       REDIS_PORT: 6379
+      # Dentro do contêiner; quem limita o acesso à máquina é o ports acima
+      DOCS_HOST: 0.0.0.0
       NODE_OPTIONS: --max-old-space-size-percentage=75
     depends_on:
       mysql:

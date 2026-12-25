@@ -12,6 +12,7 @@ import request from 'supertest';
 import { Repository } from 'typeorm';
 import type { App } from 'supertest/types';
 import { AppModule } from '../src/app.module';
+import { createDocsApp } from '../src/docs';
 import { Heartbeat } from '../src/database/entities/heartbeat.entity';
 import { HeartbeatService } from '../src/heartbeat/heartbeat.service';
 import { MonitorService } from '../src/monitor/monitor.service';
@@ -65,6 +66,27 @@ describe('Hub de notificações (e2e)', () => {
       .post(path)
       .auth(token, { type: 'bearer' })
       .send(body);
+
+  it('mantém a documentação fora do servidor exposto à internet', async () => {
+    const docs = await createDocsApp(app);
+    await docs.init();
+
+    try {
+      for (const path of ['/api-docs', '/api-docs-json', '/api-docs-yaml']) {
+        await request(app.getHttpServer()).get(path).expect(404);
+        await request(docs.getHttpServer()).get(path).expect(200);
+      }
+
+      const { path, token } = await createWebhook();
+      await request(docs.getHttpServer())
+        .post(path)
+        .auth(token, { type: 'bearer' })
+        .send({ title: 'Try it out' })
+        .expect(202);
+    } finally {
+      await docs.close();
+    }
+  });
 
   it('entrega a notificação do site no canal em que o webhook foi criado', async () => {
     const { path, token } = await createWebhook('loja');

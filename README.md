@@ -36,7 +36,7 @@ npm ci
 npm run start:dev
 ```
 
-> Em produção, coloque um proxy com HTTPS na frente da porta 3000: o token dos webhooks vai no cabeçalho de cada requisição.
+> Em produção, coloque um proxy ou túnel com HTTPS na frente da porta 3000: o token dos webhooks vai no cabeçalho de cada requisição. O compose só abre as portas para a própria máquina, então o proxy precisa rodar nela. Nunca encaminhe a porta 3001, a da documentação.
 
 ## 🤖 Comandos
 
@@ -85,7 +85,7 @@ Todos os campos são opcionais. Um JSON sem `title` e sem `message` é publicado
 
 Quando o mesmo `warning` ou `error` se repete, o primeiro é publicado na hora e os idênticos dos 5 minutos seguintes viram uma única mensagem com o total. Notificações `info` e `success` nunca são agrupadas.
 
-A documentação interativa da API fica em `/api-docs`.
+A documentação interativa da API fica em `http://localhost:3001/api-docs` e só abre na própria máquina. Para vê-la em um servidor remoto, use `ssh -L 3001:localhost:3001 usuario@servidor`.
 
 ## ⏱️ Acompanhar backups e rotinas
 

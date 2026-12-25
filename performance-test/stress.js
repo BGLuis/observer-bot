@@ -53,10 +53,9 @@ export function postWebhook() {
   });
 }
 
-// Executa o teste de GET (Simulando Pings ou acessos ao healthcheck/swagger)
+// Executa o teste de GET (Simulando Pings ou acessos ao healthcheck)
 export function getPing() {
-  // Usaremos a rota do swagger gerada apenas para simular tráfego GET na API
-  const res = http.get('http://localhost:3000/api-docs');
+  const res = http.get('http://localhost:3000/');
   
   check(res, {
     'get status is 200': (r) => r.status === 200,
