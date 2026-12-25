@@ -9,6 +9,7 @@ import {
   Context,
   createCommandGroupDecorator,
   Options,
+  StringOption,
   Subcommand,
 } from 'necord';
 import type { SlashCommandContext } from 'necord';
@@ -22,6 +23,28 @@ const WebhookCommandGroup = createCommandGroupDecorator({
   defaultMemberPermissions: PermissionFlagsBits.ManageGuild,
   contexts: [InteractionContextType.Guild],
 });
+
+const GITHUB = 'github';
+
+// Não estende NameDto: o necord registraria a opção herdada por último, e o
+// Discord recusa uma opção obrigatória depois de uma opcional.
+export class CreateWebhookDto {
+  @StringOption({
+    name: 'nome',
+    description: 'Nome de identificação, único neste canal',
+    required: true,
+    max_length: 100,
+  })
+  readonly name: string;
+
+  @StringOption({
+    name: 'origem',
+    description: 'Quem envia: escolha GitHub para receber os eventos dele',
+    required: false,
+    choices: [{ name: 'GitHub', value: GITHUB }],
+  })
+  readonly source: string | null;
+}
 
 @Injectable()
 @WebhookCommandGroup()
@@ -43,20 +66,32 @@ export class WebhookCommand {
   })
   async onCreate(
     @Context() [interaction]: SlashCommandContext,
-    @Options() { name }: NameDto,
+    @Options() { name, source }: CreateWebhookDto,
   ) {
+    const isGithub = source === GITHUB;
     const created = await this.webhookRouteService.create(
       interaction.channelId,
       name,
+      isGithub,
     );
 
     return interaction.reply({
       content: created
         ? [
             `✅ Webhook **${name}** criado para este canal.`,
-            `URL: \`${this.publicUrl}/webhooks/${created.routeId}\``,
-            `Token: \`${created.token}\``,
-            'Envie o token no cabeçalho `Authorization: Bearer <token>`. Guarde-o agora: ele não será exibido de novo.',
+            ...(isGithub
+              ? [
+                  'No repositório, abra **Settings > Webhooks > Add webhook** e preencha:',
+                  `Payload URL: \`${this.publicUrl}/webhooks/${created.routeId}\``,
+                  'Content type: `application/json`',
+                  `Secret: \`${created.token}\``,
+                  'Em **Let me select individual events**, marque Pushes, Pull requests, Issues, Workflow runs e Releases. Guarde o secret agora: ele não será exibido de novo.',
+                ]
+              : [
+                  `URL: \`${this.publicUrl}/webhooks/${created.routeId}\``,
+                  `Token: \`${created.token}\``,
+                  'Envie o token no cabeçalho `Authorization: Bearer <token>`. Guarde-o agora: ele não será exibido de novo.',
+                ]),
           ].join('\n')
         : `Já existe um webhook chamado **${name}** neste canal.`,
       flags: MessageFlags.Ephemeral,

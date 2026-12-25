@@ -6,6 +6,7 @@ import { WebhookRoute } from './entities/webhook-route.entity';
 import { InitialSchema1798000000000 } from './migrations/1798000000000-initial-schema';
 import { NotificationHub1798000001000 } from './migrations/1798000001000-notification-hub';
 import { NotificationTools1798105707886 } from './migrations/1798105707886-notification-tools';
+import { WebhookGithubSecret1798184255784 } from './migrations/1798184255784-webhook-github-secret';
 
 export const entities = [
   User,
@@ -19,6 +20,7 @@ export const migrations = [
   InitialSchema1798000000000,
   NotificationHub1798000001000,
   NotificationTools1798105707886,
+  WebhookGithubSecret1798184255784,
 ];
 
 // Sem TLS, o mysql2 só autentica usuários do MySQL 8 com esta permissão explícita.

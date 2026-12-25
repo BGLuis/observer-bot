@@ -1,4 +1,9 @@
-import { createHash, randomBytes, timingSafeEqual } from 'node:crypto';
+import {
+  createHash,
+  createHmac,
+  randomBytes,
+  timingSafeEqual,
+} from 'node:crypto';
 import { Injectable } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import { Repository } from 'typeorm';
@@ -18,6 +23,7 @@ export class WebhookRouteService {
   async create(
     channelId: string,
     name: string,
+    isGithub = false,
   ): Promise<{ routeId: string; token: string } | null> {
     if (await this.findInChannel(channelId, name)) {
       return null;
@@ -27,6 +33,7 @@ export class WebhookRouteService {
     const route = await this.routeRepository.save({
       name,
       tokenHash: hashToken(token).toString('hex'),
+      githubSecret: isGithub ? token : null,
       destination:
         await this.destinationService.registerDiscordChannel(channelId),
     });
@@ -73,14 +80,31 @@ export class WebhookRouteService {
     routeId: string,
     token: string,
   ): Promise<WebhookRoute | null> {
-    const route = await this.routeRepository.findOne({
-      where: { id: routeId },
-      relations: { destination: true },
-    });
+    const route = await this.findById(routeId);
     const isValid =
       route &&
       timingSafeEqual(Buffer.from(route.tokenHash, 'hex'), hashToken(token));
     return isValid ? route : null;
+  }
+
+  /** Confere o `X-Hub-Signature-256`, no formato `sha256=<hex>`. */
+  async authenticateGithub(
+    routeId: string,
+    signature: string,
+    rawBody: Buffer,
+  ): Promise<WebhookRoute | null> {
+    const route = await this.findById(routeId);
+    if (!route?.githubSecret) {
+      return null;
+    }
+    const expected = Buffer.from(
+      `sha256=${createHmac('sha256', route.githubSecret).update(rawBody).digest('hex')}`,
+    );
+    const received = Buffer.from(signature);
+    return received.length === expected.length &&
+      timingSafeEqual(received, expected)
+      ? route
+      : null;
   }
 
   async countEvent(routeId: string, isError: boolean): Promise<void> {
@@ -88,6 +112,13 @@ export class WebhookRouteService {
     if (isError) {
       await this.routeRepository.increment({ id: routeId }, 'errorCount', 1);
     }
+  }
+
+  private findById(routeId: string) {
+    return this.routeRepository.findOne({
+      where: { id: routeId },
+      relations: { destination: true },
+    });
   }
 
   private findInChannel(channelId: string, name: string) {

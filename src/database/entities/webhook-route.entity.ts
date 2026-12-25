@@ -21,6 +21,13 @@ export class WebhookRoute {
   @Column({ type: 'char', length: 64 })
   tokenHash: string;
 
+  /**
+   * Só nos webhooks do GitHub: ele assina o corpo em vez de enviar o token, e
+   * conferir a assinatura exige o segredo original.
+   */
+  @Column({ type: 'varchar', nullable: true })
+  githubSecret: string | null;
+
   /** Eventos desde o último resumo diário. */
   @Column({ default: 0 })
   eventCount: number;

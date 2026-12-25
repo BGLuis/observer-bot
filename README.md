@@ -45,6 +45,7 @@ Por padrão, só quem tem a permissão **Gerenciar servidor** vê os comandos, e
 | Comando | O que faz |
 | :--- | :--- |
 | `/webhook criar nome` | Cria um webhook para o canal e mostra a URL e o token, uma única vez |
+| `/webhook criar nome origem:GitHub` | Cria um webhook para receber os eventos de um repositório |
 | `/webhook listar` | Lista os webhooks do canal |
 | `/webhook mover nome canal` | Passa o webhook para outro canal, com a mesma URL e token |
 | `/webhook remover nome` | Remove o webhook, e o token deixa de funcionar |
@@ -102,6 +103,7 @@ curl -X OPTIONS "$WEBHOOK_URL" -H "Authorization: Bearer $WEBHOOK_TOKEN"
 | `202` | Na fila de envio. Se o Discord falhar, o bot tenta de novo por cerca de 10 minutos |
 | `400` | O corpo não é JSON |
 | `401` | Webhook ou token inválido |
+| `413` | Corpo maior que 1 MB |
 | `429` | Mais de 120 requisições por minuto no mesmo webhook |
 | `503` | Fila indisponível: tente de novo |
 
@@ -110,6 +112,12 @@ Quando o mesmo `warning` ou `error` se repete, o primeiro é publicado na hora e
 ### Atualizar uma mensagem
 
 Envie a mesma `updateKey` para que "Deploy iniciado" vire "Deploy concluído" na mesma mensagem. O novo envio substitui o conteúdo inteiro. Quando a atualização muda para `error`, o bot publica uma mensagem nova e apaga a anterior, porque o Discord não notifica ninguém sobre edições. Envios com `updateKey` não são agrupados.
+
+### Receber eventos do GitHub
+
+Rode `/webhook criar` com a origem **GitHub** e preencha no repositório, em **Settings > Webhooks**, os dados que o bot mostrar. Ele avisa sobre pushes, pull requests, issues, releases e o resultado dos workflows; uma falha chega como `error`. Outros eventos são ignorados.
+
+O segredo desses webhooks fica guardado no banco, porque o GitHub assina cada entrega em vez de enviar o token. Dos demais, o banco guarda só o hash.
 
 A documentação interativa da API fica em `http://localhost:3001/api-docs` e só abre na própria máquina. Para vê-la em um servidor remoto, use `ssh -L 3001:localhost:3001 usuario@servidor`.
 

@@ -1,9 +1,15 @@
 import { NestFactory } from '@nestjs/core';
+import type { NestExpressApplication } from '@nestjs/platform-express';
+import { API_OPTIONS, configureApi } from './api';
 import { AppModule } from './app.module';
 import { createDocsApp } from './docs';
 
 async function bootstrap() {
-  const app = await NestFactory.create(AppModule);
+  const app = await NestFactory.create<NestExpressApplication>(
+    AppModule,
+    API_OPTIONS,
+  );
+  configureApi(app);
   app.enableShutdownHooks();
 
   const docs = await createDocsApp(app);

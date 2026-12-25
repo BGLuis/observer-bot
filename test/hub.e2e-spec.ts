@@ -1,8 +1,9 @@
-import { randomUUID } from 'node:crypto';
+import { createHmac, randomUUID } from 'node:crypto';
 import { createServer } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { getQueueToken } from '@nestjs/bullmq';
-import { INestApplication, Logger } from '@nestjs/common';
+import { Logger } from '@nestjs/common';
+import type { NestExpressApplication } from '@nestjs/platform-express';
 import { SchedulerRegistry } from '@nestjs/schedule';
 import { Test } from '@nestjs/testing';
 import { getRepositoryToken } from '@nestjs/typeorm';
@@ -16,6 +17,7 @@ import {
 import request from 'supertest';
 import { Repository } from 'typeorm';
 import type { App } from 'supertest/types';
+import { API_OPTIONS, configureApi } from '../src/api';
 import { AppModule } from '../src/app.module';
 import { createDocsApp } from '../src/docs';
 import { Heartbeat } from '../src/database/entities/heartbeat.entity';
@@ -26,7 +28,7 @@ import { SummaryService } from '../src/summary/summary.service';
 import { FakeDiscord } from './fake-discord';
 
 describe('Hub de notificações (e2e)', () => {
-  let app: INestApplication<App>;
+  let app: NestExpressApplication<App>;
   let discord: FakeDiscord;
   let queue: Queue;
   let channelId: string;
@@ -38,7 +40,9 @@ describe('Hub de notificações (e2e)', () => {
       .overrideProvider(Client)
       .useValue(discord)
       .compile();
-    app = module.createNestApplication();
+    app =
+      module.createNestApplication<NestExpressApplication<App>>(API_OPTIONS);
+    configureApi(app);
     await app.init();
     queue = app.get(getQueueToken(NOTIFICATIONS_QUEUE), { strict: false });
 
@@ -415,6 +419,77 @@ describe('Hub de notificações (e2e)', () => {
     expect(discord.messagesIn(channelId)[1].embeds[0]).toMatchObject({
       title: 'Falha no pedido 1',
       description: 'Ocorreu mais 2 vezes em 5 minutos.',
+    });
+  });
+
+  describe('GitHub', () => {
+    const createGithubWebhook = async () => {
+      const reply = await discord.run(channelId, 'webhook', 'criar', {
+        nome: 'repo',
+        origem: 'github',
+      });
+      return {
+        path: /(\/webhooks\/[\w-]+)/.exec(reply)![1],
+        secret: /Secret: `(\S+)`/.exec(reply)![1],
+      };
+    };
+    const deliver = (
+      path: string,
+      secret: string,
+      event: string,
+      payload: object,
+    ) => {
+      const body = JSON.stringify(payload);
+      return request(app.getHttpServer())
+        .post(path)
+        .set('Content-Type', 'application/json')
+        .set('X-GitHub-Event', event)
+        .set(
+          'X-Hub-Signature-256',
+          `sha256=${createHmac('sha256', secret).update(body).digest('hex')}`,
+        )
+        .send(body);
+    };
+    const push = {
+      ref: 'refs/heads/main',
+      repository: { full_name: 'octo/loja' },
+      commits: [
+        {
+          id: 'a'.repeat(40),
+          message: 'fix: corrige o frete',
+          url: 'https://github.com/octo/loja/commit/a',
+          author: { name: 'Mona' },
+        },
+      ],
+    };
+
+    it('publica a entrega assinada e ignora os eventos que não interessam', async () => {
+      const { path, secret } = await createGithubWebhook();
+
+      await deliver(path, secret, 'star', { action: 'created' }).expect(202);
+      await deliver(path, secret, 'push', push).expect(202);
+
+      await waitFor(() => discord.messagesIn(channelId).length > 0);
+      expect(
+        discord.messagesIn(channelId).map(({ embeds }) => embeds[0].title),
+      ).toEqual(['[octo/loja] 1 commit em main']);
+    });
+
+    it('aceita entregas maiores que o limite padrão de 100 KB', async () => {
+      const { path, secret } = await createGithubWebhook();
+
+      await deliver(path, secret, 'push', {
+        ...push,
+        padding: 'a'.repeat(500_000),
+      }).expect(202);
+    });
+
+    it('recusa assinatura errada e webhook que não foi criado para o GitHub', async () => {
+      const github = await createGithubWebhook();
+      const common = await createWebhook('loja');
+
+      await deliver(github.path, 'outro', 'push', push).expect(401);
+      await deliver(common.path, common.token, 'push', push).expect(401);
     });
   });
 

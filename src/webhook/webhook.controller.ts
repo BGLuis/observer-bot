@@ -25,6 +25,8 @@ import {
   NOTIFICATION_LEVELS,
 } from '../notification/notification-message';
 import { NotificationService } from '../notification/notification.service';
+import { describeGithubEvent } from './github-event';
+import type { GithubPayload } from './github-event';
 import { BODY_EXAMPLE, BODY_SCHEMA, DELIVERY_OPTIONS } from './webhook-body';
 import { WebhookRouteService } from './webhook-route.service';
 import { WebhookTokenGuard } from './webhook-token.guard';
@@ -72,7 +74,7 @@ export class WebhookController {
   @ApiOperation({
     summary: 'Receber um webhook',
     description:
-      'Coloca a notificação na fila de envio para o canal do Discord ligado ao webhook. JSONs sem `title` e `message` são exibidos como vieram.',
+      'Coloca a notificação na fila de envio para o canal do Discord ligado ao webhook. JSONs sem `title` e `message` são exibidos como vieram. Em webhooks criados para o GitHub, aceita também as entregas dele, autenticadas pela assinatura.',
   })
   @ApiParam({
     name: 'routeId',
@@ -82,13 +84,16 @@ export class WebhookController {
   @ApiBody({
     schema: BODY_SCHEMA,
   })
-  @ApiResponse({ status: 202, description: 'Notificação na fila de envio.' })
+  @ApiResponse({
+    status: 202,
+    description: 'Notificação na fila de envio, ou evento do GitHub ignorado.',
+  })
   @ApiResponse({ status: 400, description: 'Corpo ausente ou não é JSON.' })
   @ApiResponse({ status: 401, description: 'Webhook ou token inválido.' })
   @ApiResponse({ status: 429, description: 'Limite de requisições excedido.' })
   @ApiResponse({ status: 503, description: 'Fila indisponível.' })
   async receiveWebhook(
-    @Req() { webhookRoute }: WebhookRequest,
+    @Req() { webhookRoute, githubEvent }: WebhookRequest,
     @Body() payload: unknown,
   ) {
     if (typeof payload !== 'object' || payload === null) {
@@ -97,7 +102,15 @@ export class WebhookController {
       );
     }
 
-    const message = buildNotificationMessage(webhookRoute.name, payload);
+    const content =
+      githubEvent === undefined
+        ? payload
+        : describeGithubEvent(githubEvent, readGithubPayload(payload));
+    if (!content) {
+      return { status: 'Ignored', message: 'Evento sem notificação.' };
+    }
+
+    const message = buildNotificationMessage(webhookRoute.name, content);
     await this.notificationService.notifyGrouped(
       webhookRoute.destination,
       message,
@@ -112,4 +125,11 @@ export class WebhookController {
 
     return { status: 'Accepted', message: 'Webhook está sendo processado.' };
   }
+}
+
+// Com o Content type application/x-www-form-urlencoded, o GitHub envia o JSON em um campo.
+function readGithubPayload(body: object): GithubPayload {
+  return 'payload' in body && typeof body.payload === 'string'
+    ? (JSON.parse(body.payload) as GithubPayload)
+    : body;
 }
