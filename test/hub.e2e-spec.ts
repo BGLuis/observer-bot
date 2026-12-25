@@ -103,6 +103,24 @@ describe('Hub de notificações (e2e)', () => {
     });
   });
 
+  it('ensina o formato do corpo pelo OPTIONS, só para quem tem o token', async () => {
+    const { path, token } = await createWebhook('loja');
+
+    await request(app.getHttpServer()).options(path).expect(401);
+    const { body } = (await request(app.getHttpServer())
+      .options(path)
+      .auth(token, { type: 'bearer' })
+      .expect('Allow', 'OPTIONS, POST')
+      .expect(200)) as { body: { example: { title: string } } };
+
+    await post(path, token, body.example).expect(202);
+    await waitFor(() => discord.messagesIn(channelId).length > 0);
+    // Uma só mensagem: a do POST. Consultar o formato não publica nada.
+    expect(
+      discord.messagesIn(channelId).map(({ embeds }) => embeds[0].title),
+    ).toEqual([body.example.title]);
+  });
+
   it('recusa requisição sem token ou com o token de outro webhook', async () => {
     const loja = await createWebhook('loja');
     const blog = await createWebhook('blog');

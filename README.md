@@ -78,6 +78,12 @@ curl -X POST "$WEBHOOK_URL" \
 
 Todos os campos são opcionais. Um JSON sem `title` e sem `message` é publicado como veio.
 
+Para ver um exemplo do corpo ou testar a URL e o token sem publicar nada:
+
+```sh
+curl -X OPTIONS "$WEBHOOK_URL" -H "Authorization: Bearer $WEBHOOK_TOKEN"
+```
+
 | Resposta | Significado |
 | :--- | :--- |
 | `202` | Na fila de envio. Se o Discord falhar, o bot tenta de novo por cerca de 10 minutos |

@@ -15,6 +15,7 @@ const LEVELS = {
 };
 
 export type NotificationLevel = keyof typeof LEVELS;
+export const NOTIFICATION_LEVELS = Object.keys(LEVELS);
 
 const MAX_TITLE_LENGTH = 256;
 const MAX_DESCRIPTION_LENGTH = 4096;

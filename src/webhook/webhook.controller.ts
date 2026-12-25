@@ -2,9 +2,11 @@ import {
   BadRequestException,
   Body,
   Controller,
+  Header,
   HttpCode,
   HttpStatus,
   Logger,
+  Options,
   Post,
   Req,
   UseGuards,
@@ -18,11 +20,21 @@ import {
   ApiTags,
 } from '@nestjs/swagger';
 import { ThrottlerGuard } from '@nestjs/throttler';
-import { buildNotificationMessage } from '../notification/notification-message';
+import {
+  buildNotificationMessage,
+  NOTIFICATION_LEVELS,
+} from '../notification/notification-message';
 import { NotificationService } from '../notification/notification.service';
 import { WebhookRouteService } from './webhook-route.service';
 import { WebhookTokenGuard } from './webhook-token.guard';
 import type { WebhookRequest } from './webhook-token.guard';
+
+const BODY_EXAMPLE = {
+  title: 'Novo pedido',
+  message: 'Pedido #123 confirmado',
+  level: 'success',
+  url: 'https://loja.exemplo.com/pedidos/123',
+};
 
 @ApiTags('webhooks')
 @ApiBearerAuth()
@@ -34,6 +46,26 @@ export class WebhookController {
     private readonly notificationService: NotificationService,
     private readonly webhookRouteService: WebhookRouteService,
   ) {}
+
+  @Options(':routeId')
+  @UseGuards(WebhookTokenGuard, ThrottlerGuard)
+  @Header('Allow', 'OPTIONS, POST')
+  @ApiOperation({
+    summary: 'Consultar o formato do corpo',
+    description:
+      'Devolve um exemplo do corpo e os valores de `level`, sem publicar nada. Também serve para testar a URL e o token.',
+  })
+  @ApiParam({
+    name: 'routeId',
+    description: 'ID gerado pelo comando /webhook criar',
+    type: String,
+  })
+  @ApiResponse({ status: 200, description: 'Exemplo do corpo.' })
+  @ApiResponse({ status: 401, description: 'Webhook ou token inválido.' })
+  @ApiResponse({ status: 429, description: 'Limite de requisições excedido.' })
+  describeBody() {
+    return { example: BODY_EXAMPLE, levels: NOTIFICATION_LEVELS };
+  }
 
   @Post(':routeId')
   // O token vem antes para que requisições sem credencial não gastem a cota da rota.
@@ -53,18 +85,12 @@ export class WebhookController {
     schema: {
       type: 'object',
       properties: {
-        title: { type: 'string', example: 'Novo pedido' },
-        message: { type: 'string', example: 'Pedido #123 confirmado' },
-        level: {
-          type: 'string',
-          enum: ['info', 'success', 'warning', 'error'],
-          default: 'info',
-        },
-        url: {
-          type: 'string',
-          example: 'https://loja.exemplo.com/pedidos/123',
-        },
+        title: { type: 'string' },
+        message: { type: 'string' },
+        level: { type: 'string', enum: NOTIFICATION_LEVELS, default: 'info' },
+        url: { type: 'string' },
       },
+      example: BODY_EXAMPLE,
       additionalProperties: true,
     },
   })
