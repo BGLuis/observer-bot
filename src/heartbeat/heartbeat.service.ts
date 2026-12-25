@@ -4,6 +4,7 @@ import { InjectRepository } from '@nestjs/typeorm';
 import { Repository } from 'typeorm';
 import { Heartbeat } from '../database/entities/heartbeat.entity';
 import { DestinationService } from '../notification/destination.service';
+import type { MoveResult } from '../notification/destination.service';
 import {
   buildNotificationMessage,
   relativeTime,
@@ -54,6 +55,26 @@ export class HeartbeatService {
     }
     await this.heartbeatRepository.remove(heartbeat);
     return true;
+  }
+
+  async move(
+    channelId: string,
+    name: string,
+    targetChannelId: string,
+  ): Promise<MoveResult> {
+    const heartbeat = await this.findInChannel(channelId, name);
+    if (!heartbeat) {
+      return 'not_found';
+    }
+    if (await this.findInChannel(targetChannelId, name)) {
+      return 'name_taken';
+    }
+
+    await this.heartbeatRepository.update(heartbeat.id, {
+      destination:
+        await this.destinationService.registerDiscordChannel(targetChannelId),
+    });
+    return 'moved';
   }
 
   /** Retorna `false` se o heartbeat não existir. */

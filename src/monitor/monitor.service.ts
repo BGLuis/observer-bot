@@ -8,6 +8,7 @@ import {
   MonitorType,
 } from '../database/entities/monitor-target.entity';
 import { DestinationService } from '../notification/destination.service';
+import type { MoveResult } from '../notification/destination.service';
 import { buildNotificationMessage } from '../notification/notification-message';
 import { NotificationService } from '../notification/notification.service';
 import { isTargetUp } from './monitor-check';
@@ -53,6 +54,26 @@ export class MonitorService {
     }
     await this.targetRepository.remove(target);
     return true;
+  }
+
+  async move(
+    channelId: string,
+    name: string,
+    targetChannelId: string,
+  ): Promise<MoveResult> {
+    const target = await this.findInChannel(channelId, name);
+    if (!target) {
+      return 'not_found';
+    }
+    if (await this.findInChannel(targetChannelId, name)) {
+      return 'name_taken';
+    }
+
+    await this.targetRepository.update(target.id, {
+      destination:
+        await this.destinationService.registerDiscordChannel(targetChannelId),
+    });
+    return 'moved';
   }
 
   // Roda a cada 1 minuto (pode ser otimizado futuramente para obedecer ao intervalSeconds)

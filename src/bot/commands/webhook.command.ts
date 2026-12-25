@@ -13,6 +13,7 @@ import {
 } from 'necord';
 import type { SlashCommandContext } from 'necord';
 import { WebhookRouteService } from '../../webhook/webhook-route.service';
+import { MoveDto, moveToChannel } from './move';
 import { NameDto } from './name.dto';
 
 const WebhookCommandGroup = createCommandGroupDecorator({
@@ -79,6 +80,23 @@ export class WebhookCommand {
           .slice(0, 2000) || 'Nenhum webhook neste canal.',
       flags: MessageFlags.Ephemeral,
     });
+  }
+
+  @Subcommand({
+    name: 'mover',
+    description: 'Move um webhook para outro canal, com a mesma URL e token',
+  })
+  onMove(
+    @Context() [interaction]: SlashCommandContext,
+    @Options() options: MoveDto,
+  ) {
+    return moveToChannel(
+      interaction,
+      options,
+      this.webhookRouteService,
+      'webhook',
+      'A URL e o token continuam os mesmos.',
+    );
   }
 
   @Subcommand({

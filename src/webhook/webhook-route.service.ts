@@ -4,6 +4,7 @@ import { InjectRepository } from '@nestjs/typeorm';
 import { Repository } from 'typeorm';
 import { WebhookRoute } from '../database/entities/webhook-route.entity';
 import { DestinationService } from '../notification/destination.service';
+import type { MoveResult } from '../notification/destination.service';
 
 @Injectable()
 export class WebhookRouteService {
@@ -46,6 +47,26 @@ export class WebhookRouteService {
     }
     await this.routeRepository.remove(route);
     return true;
+  }
+
+  async move(
+    channelId: string,
+    name: string,
+    targetChannelId: string,
+  ): Promise<MoveResult> {
+    const route = await this.findInChannel(channelId, name);
+    if (!route) {
+      return 'not_found';
+    }
+    if (await this.findInChannel(targetChannelId, name)) {
+      return 'name_taken';
+    }
+
+    await this.routeRepository.update(route.id, {
+      destination:
+        await this.destinationService.registerDiscordChannel(targetChannelId),
+    });
+    return 'moved';
   }
 
   async authenticate(

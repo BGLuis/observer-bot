@@ -44,6 +44,7 @@ export class FakeDiscord extends EventEmitter {
       this.emit('interactionCreate', {
         channelId,
         guildId: 'servidor',
+        client: { user: 'bot' },
         commandName: command,
         isChatInputCommand: () => true,
         isContextMenuCommand: () => false,
@@ -55,6 +56,7 @@ export class FakeDiscord extends EventEmitter {
           getString: (name: string) => options[name],
           getBoolean: (name: string) => options[name],
           getRole: (name: string) => options[name] ?? null,
+          getChannel: (name: string) => options[name],
         },
         reply: ({ content }: { content: string }) => resolve(content),
       });

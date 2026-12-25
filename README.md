@@ -46,12 +46,15 @@ Por padrão, só quem tem a permissão **Gerenciar servidor** vê os comandos, e
 | :--- | :--- |
 | `/webhook criar nome` | Cria um webhook para o canal e mostra a URL e o token, uma única vez |
 | `/webhook listar` | Lista os webhooks do canal |
+| `/webhook mover nome canal` | Passa o webhook para outro canal, com a mesma URL e token |
 | `/webhook remover nome` | Remove o webhook, e o token deixa de funcionar |
 | `/monitor adicionar endereco nome` | Checa `https://site.com` ou `tcp://host:porta` a cada minuto |
 | `/monitor listar` | Mostra os monitores do canal e o status de cada um |
+| `/monitor mover nome canal` | Passa o monitor para outro canal, com o status atual |
 | `/monitor remover nome` | Remove o monitor |
 | `/heartbeat criar nome intervalo` | Cria uma URL para sua rotina chamar e avisa se ela passar do intervalo (`30m`, `26h`, `8d`) sem dar sinal |
 | `/heartbeat listar` | Mostra os heartbeats do canal e o último sinal de cada um |
+| `/heartbeat mover nome canal` | Passa o heartbeat para outro canal, com a mesma URL |
 | `/heartbeat remover nome` | Remove o heartbeat |
 | `/canal mencionar cargo` | Menciona o cargo nas notificações de erro; sem cargo, para de mencionar |
 | `/canal resumo ativo` | Liga ou desliga o resumo diário do canal |

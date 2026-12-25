@@ -7,7 +7,7 @@ import { SchedulerRegistry } from '@nestjs/schedule';
 import { Test } from '@nestjs/testing';
 import { getRepositoryToken } from '@nestjs/typeorm';
 import { Queue } from 'bullmq';
-import { Client } from 'discord.js';
+import { Client, PermissionFlagsBits, PermissionsBitField } from 'discord.js';
 import request from 'supertest';
 import { Repository } from 'typeorm';
 import type { App } from 'supertest/types';
@@ -151,6 +151,180 @@ describe('Hub de notificações (e2e)', () => {
     });
 
     expect(reply).toContain('Já existe');
+  });
+
+  describe('mover para outro canal', () => {
+    const channel = (
+      id: string,
+      granted = Object.values(PermissionFlagsBits),
+    ) => ({
+      id,
+      permissionsFor: () => new PermissionsBitField(granted),
+    });
+
+    it('passa a entregar no novo canal sem trocar a URL nem o token', async () => {
+      const { path, token } = await createWebhook('loja');
+      const target = randomUUID();
+
+      await discord.run(channelId, 'webhook', 'mover', {
+        nome: 'loja',
+        canal: channel(target),
+      });
+      await post(path, token).expect(202);
+
+      await waitFor(() => discord.messagesIn(target).length === 1);
+      expect(discord.messagesIn(channelId)).toHaveLength(0);
+    });
+
+    it('fica onde está se o bot não puder publicar no novo canal', async () => {
+      const { path, token } = await createWebhook('loja');
+      const target = randomUUID();
+
+      const reply = await discord.run(channelId, 'webhook', 'mover', {
+        nome: 'loja',
+        canal: channel(target, [
+          PermissionFlagsBits.ViewChannel,
+          PermissionFlagsBits.SendMessages,
+        ]),
+      });
+      await post(path, token).expect(202);
+
+      expect(reply).toContain('Não consigo publicar');
+      await waitFor(() => discord.messagesIn(channelId).length === 1);
+      expect(discord.messagesIn(target)).toHaveLength(0);
+    });
+
+    it('não troca de canal se já houver outro com o mesmo nome no destino', async () => {
+      const target = randomUUID();
+      await discord.run(target, 'webhook', 'criar', { nome: 'loja' });
+      const { path, token } = await createWebhook('loja');
+
+      const reply = await discord.run(channelId, 'webhook', 'mover', {
+        nome: 'loja',
+        canal: channel(target),
+      });
+      await post(path, token).expect(202);
+
+      expect(reply).toContain('Já existe');
+      await waitFor(() => discord.messagesIn(channelId).length === 1);
+    });
+
+    it('só move pelo canal em que o webhook está', async () => {
+      const { path, token } = await createWebhook('loja');
+      const other = randomUUID();
+
+      const reply = await discord.run(other, 'webhook', 'mover', {
+        nome: 'loja',
+        canal: channel(other),
+      });
+      await post(path, token).expect(202);
+
+      expect(reply).toContain('Nenhum webhook');
+      await waitFor(() => discord.messagesIn(channelId).length === 1);
+    });
+
+    it('avisa a volta do serviço no novo canal quando ele muda durante a queda', async () => {
+      let status = 500;
+      const site = createServer((_, res) => res.writeHead(status).end());
+      await new Promise<void>((resolve) =>
+        site.listen(0, '127.0.0.1', resolve),
+      );
+      const { port } = site.address() as AddressInfo;
+      const monitorService = app.get(MonitorService, { strict: false });
+      const target = randomUUID();
+
+      try {
+        await discord.run(channelId, 'monitor', 'adicionar', {
+          nome: 'site',
+          endereco: `http://127.0.0.1:${port}`,
+        });
+        await monitorService.checkTargets();
+        await waitFor(() => discord.messagesIn(channelId).length === 1);
+
+        await discord.run(channelId, 'monitor', 'mover', {
+          nome: 'site',
+          canal: channel(target),
+        });
+        status = 200;
+        await monitorService.checkTargets();
+
+        await waitFor(() => discord.messagesIn(target).length === 1);
+        expect(discord.messagesIn(target)[0].embeds[0].title).toBe(
+          'site voltou ao ar',
+        );
+        expect(discord.messagesIn(channelId)).toHaveLength(1);
+      } finally {
+        site.close();
+        await discord.run(channelId, 'monitor', 'remover', { nome: 'site' });
+        await discord.run(target, 'monitor', 'remover', { nome: 'site' });
+      }
+    });
+
+    it('mantém a URL do heartbeat e avisa o atraso no novo canal', async () => {
+      const heartbeatService = app.get(HeartbeatService, { strict: false });
+      const heartbeats = app.get<Repository<Heartbeat>>(
+        getRepositoryToken(Heartbeat),
+        { strict: false },
+      );
+      const target = randomUUID();
+      const created = await discord.run(channelId, 'heartbeat', 'criar', {
+        nome: 'backup',
+        intervalo: '30m',
+      });
+      const id = /\/heartbeats\/([\w-]+)/.exec(created)![1];
+
+      await discord.run(channelId, 'heartbeat', 'mover', {
+        nome: 'backup',
+        canal: channel(target),
+      });
+
+      await request(app.getHttpServer()).post(`/heartbeats/${id}`).expect(204);
+      await heartbeats.update(id, {
+        lastSignalAt: new Date(Date.now() - 60 * 60 * 1000),
+      });
+      await heartbeatService.checkHeartbeats();
+
+      await waitFor(() => discord.messagesIn(target).length === 1);
+      expect(discord.messagesIn(target)[0].embeds[0].title).toBe(
+        'backup parou de dar sinal',
+      );
+      expect(discord.messagesIn(channelId)).toHaveLength(0);
+    });
+
+    it.each([
+      ['monitor', 'adicionar', { endereco: 'tcp://127.0.0.1:1' }],
+      ['heartbeat', 'criar', { intervalo: '26h' }],
+    ])(
+      'recusa mover %s para um canal com o mesmo nome ou a partir de outro canal',
+      async (command, create, options) => {
+        const target = randomUUID();
+        const move = (from: string, to: string) =>
+          discord.run(from, command, 'mover', {
+            nome: 'api',
+            canal: channel(to),
+          });
+
+        try {
+          await discord.run(channelId, command, create, {
+            nome: 'api',
+            ...options,
+          });
+          expect(await move(target, randomUUID())).toContain('Nenhum');
+
+          await discord.run(target, command, create, {
+            nome: 'api',
+            ...options,
+          });
+          expect(await move(channelId, target)).toContain('Já existe');
+          expect(await discord.run(channelId, command, 'listar')).toContain(
+            'api',
+          );
+        } finally {
+          await discord.run(channelId, command, 'remover', { nome: 'api' });
+          await discord.run(target, command, 'remover', { nome: 'api' });
+        }
+      },
+    );
   });
 
   it('limita as requisições por webhook sem afetar os outros', async () => {

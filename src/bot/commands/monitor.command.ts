@@ -15,6 +15,7 @@ import type { SlashCommandContext } from 'necord';
 import { MonitorStatus } from '../../database/entities/monitor-target.entity';
 import { parseMonitorType } from '../../monitor/monitor-check';
 import { MonitorService } from '../../monitor/monitor.service';
+import { MoveDto, moveToChannel } from './move';
 import { NameDto } from './name.dto';
 
 const MonitorCommandGroup = createCommandGroupDecorator({
@@ -90,6 +91,23 @@ export class MonitorCommand {
           .slice(0, 2000) || 'Nenhum monitor neste canal.',
       flags: MessageFlags.Ephemeral,
     });
+  }
+
+  @Subcommand({
+    name: 'mover',
+    description: 'Move um monitor para outro canal, com o status atual',
+  })
+  onMove(
+    @Context() [interaction]: SlashCommandContext,
+    @Options() options: MoveDto,
+  ) {
+    return moveToChannel(
+      interaction,
+      options,
+      this.monitorService,
+      'monitor',
+      'O status atual foi mantido.',
+    );
   }
 
   @Subcommand({

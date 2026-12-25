@@ -16,6 +16,7 @@ import type { SlashCommandContext } from 'necord';
 import { parseDuration } from '../../heartbeat/duration';
 import { HeartbeatService } from '../../heartbeat/heartbeat.service';
 import { relativeTime } from '../../notification/notification-message';
+import { MoveDto, moveToChannel } from './move';
 import { NameDto } from './name.dto';
 
 const HeartbeatCommandGroup = createCommandGroupDecorator({
@@ -104,6 +105,23 @@ export class HeartbeatCommand {
           .slice(0, 2000) || 'Nenhum heartbeat neste canal.',
       flags: MessageFlags.Ephemeral,
     });
+  }
+
+  @Subcommand({
+    name: 'mover',
+    description: 'Move um heartbeat para outro canal, com a mesma URL',
+  })
+  onMove(
+    @Context() [interaction]: SlashCommandContext,
+    @Options() options: MoveDto,
+  ) {
+    return moveToChannel(
+      interaction,
+      options,
+      this.heartbeatService,
+      'heartbeat',
+      'A URL continua a mesma.',
+    );
   }
 
   @Subcommand({

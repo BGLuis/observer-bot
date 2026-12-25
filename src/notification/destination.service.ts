@@ -6,6 +6,8 @@ import {
   Platform,
 } from '../database/entities/outbound-destination.entity';
 
+export type MoveResult = 'moved' | 'not_found' | 'name_taken';
+
 @Injectable()
 export class DestinationService {
   constructor(
