@@ -7,7 +7,10 @@ import {
   Platform,
 } from '../database/entities/outbound-destination.entity';
 import { NOTIFICATIONS_QUEUE } from './notification.constants';
-import type { NotificationMessage } from './notification-message';
+import type {
+  NotificationLevel,
+  NotificationMessage,
+} from './notification-message';
 
 const SEND_ALERT = 'send_alert';
 export const FLUSH_REPEATS = 'flush_repeats';
@@ -16,6 +19,7 @@ const REPEAT_WINDOW_MINUTES = 5;
 const REPEAT_WINDOW_MS = REPEAT_WINDOW_MINUTES * 60_000;
 // Folga para o worker fechar a janela com atraso sem perder a contagem.
 const REPEAT_KEY_TTL_SECONDS = 60 * 60;
+const PUBLISHED_TTL_SECONDS = 7 * 24 * 60 * 60;
 
 // Em Lua para que contar e definir a expiração sejam uma operação só.
 const COUNT_REPEAT = {
@@ -37,6 +41,14 @@ export interface NotificationJob {
   repeatKey?: string;
 }
 
+/** Mensagem já publicada que envios com a mesma `updateKey` atualizam. */
+export interface PublishedMessage {
+  messageId: string;
+  level: NotificationLevel;
+  /** Momento em que o site enviou a versão publicada. */
+  timestamp: number;
+}
+
 @Injectable()
 export class NotificationService {
   constructor(
@@ -55,18 +67,22 @@ export class NotificationService {
   /**
    * Envia o primeiro aviso ou erro na hora e só conta os idênticos que chegarem
    * nos minutos seguintes; `flushRepeats` publica o total ao fim da janela.
+   * Com `updateKey` não agrupa: cada envio já atualiza a mesma mensagem.
    */
   async notifyGrouped(
     destination: OutboundDestination,
     message: NotificationMessage,
   ): Promise<void> {
-    if (message.level !== 'warning' && message.level !== 'error') {
+    if (
+      message.updateKey ||
+      (message.level !== 'warning' && message.level !== 'error')
+    ) {
       return this.notify(destination, message);
     }
 
     const client = await this.getReadyClient();
     const job = toJob(destination, message);
-    const repeatKey = `observer:repeats:${hash(job)}`;
+    const repeatKey = `observer:repeats:${hash(toRepeatIdentity(job))}`;
 
     client.defineCommand('observerCountRepeat', COUNT_REPEAT);
     const count = Number(
@@ -106,7 +122,7 @@ export class NotificationService {
       return;
     }
 
-    const [embed] = job.message.embeds;
+    const [{ title, url, color }] = job.message.embeds;
     await this.queue.add(SEND_ALERT, {
       ...job,
       message: {
@@ -115,11 +131,29 @@ export class NotificationService {
         mentionRoleId: undefined,
         embeds: [
           {
-            ...embed,
+            title,
+            url,
+            color,
             description: `Ocorreu mais ${repeats} ${repeats === 1 ? 'vez' : 'vezes'} em ${REPEAT_WINDOW_MINUTES} minutos.`,
           },
         ],
       },
+    });
+  }
+
+  async findPublished(job: NotificationJob): Promise<PublishedMessage | null> {
+    const client = await this.getReadyClient();
+    const published = await client.get(toPublishedKey(job));
+    return published ? (JSON.parse(published) as PublishedMessage) : null;
+  }
+
+  async savePublished(
+    job: NotificationJob,
+    published: PublishedMessage,
+  ): Promise<void> {
+    const client = await this.getReadyClient();
+    await client.set(toPublishedKey(job), JSON.stringify(published), {
+      EX: PUBLISHED_TTL_SECONDS,
     });
   }
 
@@ -149,6 +183,27 @@ function toJob(
   };
 }
 
-function hash(job: NotificationJob): string {
-  return createHash('sha256').update(JSON.stringify(job)).digest('hex');
+/** O que torna duas ocorrências iguais; o horário do evento sempre muda. */
+function toRepeatIdentity({ destinationId, message }: NotificationJob) {
+  const { level, groupKey } = message;
+  return groupKey
+    ? { destinationId, level, groupKey }
+    : {
+        destinationId,
+        message: {
+          ...message,
+          embeds: message.embeds.map((embed) => ({
+            ...embed,
+            timestamp: undefined,
+          })),
+        },
+      };
+}
+
+function toPublishedKey({ destinationId, message }: NotificationJob): string {
+  return `observer:published:${hash([destinationId, message.updateKey])}`;
+}
+
+function hash(value: unknown): string {
+  return createHash('sha256').update(JSON.stringify(value)).digest('hex');
 }

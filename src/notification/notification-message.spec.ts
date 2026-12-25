@@ -58,4 +58,81 @@ describe('buildNotificationMessage', () => {
     const { description } = embedOf({ evento: '``` **falso**' });
     expect(description!.match(/```/g)).toHaveLength(2);
   });
+
+  it('ignora só os campos inválidos, que fariam o Discord recusar tudo', () => {
+    const embed = embedOf({
+      title: 'a',
+      fields: [
+        { name: 'Itens', value: 3 },
+        { name: 'Vazio', value: '' },
+        { value: 'sem nome' },
+        null,
+        { name: 'Nota', value: 'ok', inline: false },
+      ],
+      timestamp: 'ontem',
+      image: 'nao-e-url',
+    });
+
+    expect(embed.fields).toEqual([
+      { name: 'Itens', value: '3', inline: true },
+      { name: 'Nota', value: 'ok', inline: false },
+    ]);
+    expect(embed.timestamp).toBeUndefined();
+    expect(embed.image).toBeUndefined();
+    expect(embedOf({ title: 'a', fields: 'texto' }).fields).toEqual([]);
+  });
+
+  it('respeita o limite de 6000 caracteres somados do embed', () => {
+    const embed = embedOf({
+      title: 'a'.repeat(256),
+      message: 'b'.repeat(4096),
+      fields: Array.from({ length: 30 }, () => ({
+        name: 'c'.repeat(300),
+        value: 'd'.repeat(700),
+      })),
+    });
+    const total =
+      embed.title!.length +
+      embed.description!.length +
+      embed.fields!.reduce(
+        (sum, { name, value }) => sum + name.length + value.length,
+        0,
+      );
+
+    expect(embed.fields).toHaveLength(1);
+    expect(total).toBeLessThanOrEqual(6000);
+  });
+
+  it('limita a quantidade de campos e de botões', () => {
+    const { embeds, components } = buildNotificationMessage('loja', {
+      title: 'a',
+      fields: Array.from({ length: 30 }, () => ({ name: 'n', value: 'v' })),
+      buttons: Array.from({ length: 8 }, () => ({
+        label: 'Abrir',
+        url: 'https://loja.exemplo.com',
+      })),
+    });
+
+    expect(embeds[0].fields).toHaveLength(25);
+    expect(components![0].components).toHaveLength(5);
+  });
+
+  it('descarta botões que o Discord recusaria', () => {
+    const { components } = buildNotificationMessage('loja', {
+      title: 'a',
+      buttons: [
+        { label: 'Interno', url: 'http://localhost:3000' },
+        { label: '', url: 'https://loja.exemplo.com' },
+        { label: 'Longo', url: `https://loja.exemplo.com/${'a'.repeat(512)}` },
+      ],
+    });
+
+    expect(components).toBeUndefined();
+  });
+
+  it('converte o horário do evento para o formato do Discord', () => {
+    expect(
+      embedOf({ title: 'a', timestamp: '2026-12-25T10:30:00-03:00' }).timestamp,
+    ).toBe('2026-12-25T13:30:00.000Z');
+  });
 });

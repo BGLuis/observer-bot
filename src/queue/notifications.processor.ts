@@ -29,15 +29,10 @@ export class NotificationsProcessor extends WorkerHost {
       return true;
     }
 
-    const { platform, destinationId, message } = job.data;
+    const { platform } = job.data;
 
     if (platform === Platform.DISCORD) {
-      const success = await this.discordProvider.sendMessage(
-        destinationId,
-        message,
-      );
-
-      if (!success) {
+      if (!(await this.publish(job))) {
         // O BullMQ só tenta de novo quando o processor lança uma exceção
         throw new Error('Falha ao enviar mensagem para o Discord');
       }
@@ -48,5 +43,47 @@ export class NotificationsProcessor extends WorkerHost {
     }
 
     return true;
+  }
+
+  private async publish({
+    data,
+    timestamp,
+  }: Job<NotificationJob>): Promise<string | null> {
+    const { destinationId, message } = data;
+    if (!message.updateKey) {
+      return this.discordProvider.sendMessage(destinationId, message);
+    }
+
+    const previous = await this.notificationService.findPublished(data);
+    // Uma tentativa atrasada não pode desfazer uma atualização mais nova.
+    if (previous && previous.timestamp > timestamp) {
+      return previous.messageId;
+    }
+
+    // O Discord não notifica ninguém quando uma mensagem é editada.
+    const mustNotify = message.level === 'error' && previous?.level !== 'error';
+    const messageId =
+      previous && !mustNotify
+        ? await this.discordProvider.editMessage(
+            destinationId,
+            previous.messageId,
+            message,
+          )
+        : await this.discordProvider.sendMessage(destinationId, message);
+
+    if (messageId) {
+      await this.notificationService.savePublished(data, {
+        messageId,
+        level: message.level,
+        timestamp,
+      });
+      if (previous && mustNotify) {
+        await this.discordProvider.deleteMessage(
+          destinationId,
+          previous.messageId,
+        );
+      }
+    }
+    return messageId;
   }
 }

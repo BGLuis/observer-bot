@@ -66,7 +66,13 @@ Por padrão, só quem tem a permissão **Gerenciar servidor** vê os comandos, e
 curl -X POST "$WEBHOOK_URL" \
   -H "Authorization: Bearer $WEBHOOK_TOKEN" \
   -H "Content-Type: application/json" \
-  -d '{"title": "Novo pedido", "message": "Pedido #123 confirmado", "level": "success"}'
+  -d '{
+    "title": "Novo pedido",
+    "message": "Pedido #123 confirmado",
+    "level": "success",
+    "fields": [{ "name": "Total", "value": "R$ 150,00" }],
+    "buttons": [{ "label": "Ver pedido", "url": "https://loja.exemplo.com/pedidos/123" }]
+  }'
 ```
 
 | Campo | Descrição |
@@ -75,8 +81,15 @@ curl -X POST "$WEBHOOK_URL" \
 | `message` | Texto, até 4096 caracteres; aceita a formatação do Discord |
 | `level` | `info` (padrão), `success`, `warning` ou `error`: define a cor e o ícone |
 | `url` | Link aberto ao clicar no título |
+| `fields` | Até 25 dados em colunas, com `name` e `value`; use `"inline": false` para ocupar a linha inteira |
+| `timestamp` | Horário do evento em ISO 8601, exibido no fuso de quem lê |
+| `image` | URL pública de uma imagem |
+| `buttons` | Até 5 botões com `label` e `url` |
+| `silent` | `true` publica sem som |
+| `groupKey` | Identifica o problema: `warning` e `error` com a mesma chave são agrupados mesmo com textos diferentes |
+| `updateKey` | Identifica a mensagem: um novo envio com a mesma chave, em até 7 dias, atualiza a anterior |
 
-Todos os campos são opcionais. Um JSON sem `title` e sem `message` é publicado como veio.
+Todos os campos são opcionais. Um JSON sem `title` e sem `message` é publicado como veio. Itens inválidos, como um link para `localhost`, são ignorados, e a notificação sai sem eles. Título, texto e `fields` somam até 6000 caracteres; os campos que passarem disso ficam de fora.
 
 Para ver um exemplo do corpo ou testar a URL e o token sem publicar nada:
 
@@ -92,7 +105,11 @@ curl -X OPTIONS "$WEBHOOK_URL" -H "Authorization: Bearer $WEBHOOK_TOKEN"
 | `429` | Mais de 120 requisições por minuto no mesmo webhook |
 | `503` | Fila indisponível: tente de novo |
 
-Quando o mesmo `warning` ou `error` se repete, o primeiro é publicado na hora e os idênticos dos 5 minutos seguintes viram uma única mensagem com o total. Notificações `info` e `success` nunca são agrupadas.
+Quando o mesmo `warning` ou `error` se repete, o primeiro é publicado na hora e os idênticos dos 5 minutos seguintes viram uma única mensagem com o total. O `timestamp` não conta na comparação. Notificações `info` e `success` nunca são agrupadas.
+
+### Atualizar uma mensagem
+
+Envie a mesma `updateKey` para que "Deploy iniciado" vire "Deploy concluído" na mesma mensagem. O novo envio substitui o conteúdo inteiro. Quando a atualização muda para `error`, o bot publica uma mensagem nova e apaga a anterior, porque o Discord não notifica ninguém sobre edições. Envios com `updateKey` não são agrupados.
 
 A documentação interativa da API fica em `http://localhost:3001/api-docs` e só abre na própria máquina. Para vê-la em um servidor remoto, use `ssh -L 3001:localhost:3001 usuario@servidor`.
 

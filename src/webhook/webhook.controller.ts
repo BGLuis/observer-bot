@@ -25,16 +25,10 @@ import {
   NOTIFICATION_LEVELS,
 } from '../notification/notification-message';
 import { NotificationService } from '../notification/notification.service';
+import { BODY_EXAMPLE, BODY_SCHEMA, DELIVERY_OPTIONS } from './webhook-body';
 import { WebhookRouteService } from './webhook-route.service';
 import { WebhookTokenGuard } from './webhook-token.guard';
 import type { WebhookRequest } from './webhook-token.guard';
-
-const BODY_EXAMPLE = {
-  title: 'Novo pedido',
-  message: 'Pedido #123 confirmado',
-  level: 'success',
-  url: 'https://loja.exemplo.com/pedidos/123',
-};
 
 @ApiTags('webhooks')
 @ApiBearerAuth()
@@ -64,7 +58,11 @@ export class WebhookController {
   @ApiResponse({ status: 401, description: 'Webhook ou token inválido.' })
   @ApiResponse({ status: 429, description: 'Limite de requisições excedido.' })
   describeBody() {
-    return { example: BODY_EXAMPLE, levels: NOTIFICATION_LEVELS };
+    return {
+      example: BODY_EXAMPLE,
+      levels: NOTIFICATION_LEVELS,
+      options: DELIVERY_OPTIONS,
+    };
   }
 
   @Post(':routeId')
@@ -82,17 +80,7 @@ export class WebhookController {
     type: String,
   })
   @ApiBody({
-    schema: {
-      type: 'object',
-      properties: {
-        title: { type: 'string' },
-        message: { type: 'string' },
-        level: { type: 'string', enum: NOTIFICATION_LEVELS, default: 'info' },
-        url: { type: 'string' },
-      },
-      example: BODY_EXAMPLE,
-      additionalProperties: true,
-    },
+    schema: BODY_SCHEMA,
   })
   @ApiResponse({ status: 202, description: 'Notificação na fila de envio.' })
   @ApiResponse({ status: 400, description: 'Corpo ausente ou não é JSON.' })

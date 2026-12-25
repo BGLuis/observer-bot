@@ -7,7 +7,12 @@ import { SchedulerRegistry } from '@nestjs/schedule';
 import { Test } from '@nestjs/testing';
 import { getRepositoryToken } from '@nestjs/typeorm';
 import { Queue } from 'bullmq';
-import { Client, PermissionFlagsBits, PermissionsBitField } from 'discord.js';
+import {
+  Client,
+  MessageFlags,
+  PermissionFlagsBits,
+  PermissionsBitField,
+} from 'discord.js';
 import request from 'supertest';
 import { Repository } from 'typeorm';
 import type { App } from 'supertest/types';
@@ -343,6 +348,74 @@ describe('Hub de notificações (e2e)', () => {
         }
       },
     );
+  });
+
+  it('mostra os campos, os botões e publica sem som quando o site pede', async () => {
+    const { path, token } = await createWebhook('loja');
+
+    await post(path, token, {
+      title: 'Novo pedido',
+      fields: [{ name: 'Total', value: 'R$ 150,00' }],
+      buttons: [{ label: 'Ver pedido', url: 'https://loja.exemplo.com/1' }],
+      silent: true,
+    }).expect(202);
+
+    await waitFor(() => discord.messagesIn(channelId).length === 1);
+    const [message] = discord.messagesIn(channelId);
+    expect(message.embeds[0].fields).toEqual([
+      { name: 'Total', value: 'R$ 150,00', inline: true },
+    ]);
+    expect(message.components[0].components[0]).toMatchObject({
+      label: 'Ver pedido',
+      url: 'https://loja.exemplo.com/1',
+    });
+    expect(message.flags).toBe(MessageFlags.SuppressNotifications);
+  });
+
+  it('atualiza a mensagem publicada em vez de criar outra', async () => {
+    const loja = await createWebhook('loja');
+    const blog = await createWebhook('blog');
+    const titles = () =>
+      discord.messagesIn(channelId).map(({ embeds }) => embeds[0].title);
+
+    await post(loja.path, loja.token, {
+      title: 'Deploy iniciado',
+      updateKey: 'deploy-1',
+    }).expect(202);
+    // A mesma chave em outro webhook é outra mensagem
+    await post(blog.path, blog.token, {
+      title: 'Deploy do blog',
+      updateKey: 'deploy-1',
+    }).expect(202);
+    await waitFor(() => titles().length === 2);
+
+    await post(loja.path, loja.token, {
+      title: 'Deploy concluído',
+      level: 'success',
+      updateKey: 'deploy-1',
+    }).expect(202);
+    await waitFor(() => titles().includes('Deploy concluído'));
+
+    expect(titles()).toEqual(['Deploy concluído', 'Deploy do blog']);
+  });
+
+  it('agrupa pela groupKey erros com textos diferentes', async () => {
+    const { path, token } = await createWebhook('loja');
+
+    for (const id of [1, 2, 3]) {
+      await post(path, token, {
+        title: `Falha no pedido ${id}`,
+        level: 'error',
+        groupKey: 'gateway',
+      }).expect(202);
+    }
+    await closeRepeatWindows();
+
+    await waitFor(() => discord.messagesIn(channelId).length === 2);
+    expect(discord.messagesIn(channelId)[1].embeds[0]).toMatchObject({
+      title: 'Falha no pedido 1',
+      description: 'Ocorreu mais 2 vezes em 5 minutos.',
+    });
   });
 
   it('limita as requisições por webhook sem afetar os outros', async () => {
